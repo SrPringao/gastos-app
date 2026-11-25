@@ -203,6 +203,8 @@ export const netWorthEntries = pgTable("net_worth_entries", {
   // fuente de verdad; el texto se conserva durante la migracion.
   contact: text("contact"),
   contactId: integer("contact_id").references(() => contacts.id, { onDelete: "set null" }),
+  // Archivado: se oculta del patrimonio activo y no cuenta en el total; sus datos se conservan
+  archivedAt: timestamp("archived_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 });

@@ -1,15 +1,28 @@
 import { db } from "@/lib/db";
 import { contacts, netWorthEntries, netWorthProjections } from "@/lib/db/schema";
-import { and, eq, ne } from "drizzle-orm";
+import { and, eq, ne, isNull, isNotNull } from "drizzle-orm";
 import { inferAssetKind } from "@/lib/dashboard-metrics";
 
-export async function getNetWorthEntries(userId: string | null) {
+export async function getNetWorthEntries(userId: string | null, includeArchived = false) {
+  if (!userId) return [];
+  const conditions = [eq(netWorthEntries.userId, userId)];
+  if (!includeArchived) {
+    conditions.push(isNull(netWorthEntries.archivedAt));
+  }
+  return db
+    .select()
+    .from(netWorthEntries)
+    .where(and(...conditions))
+    .orderBy(netWorthEntries.sortOrder, netWorthEntries.createdAt);
+}
+
+export async function getArchivedNetWorthEntries(userId: string | null) {
   if (!userId) return [];
   return db
     .select()
     .from(netWorthEntries)
-    .where(eq(netWorthEntries.userId, userId))
-    .orderBy(netWorthEntries.sortOrder, netWorthEntries.createdAt);
+    .where(and(eq(netWorthEntries.userId, userId), isNotNull(netWorthEntries.archivedAt)))
+    .orderBy(netWorthEntries.updatedAt);
 }
 
 export async function getNetWorthEntryById(id: number) {
@@ -490,6 +503,46 @@ export async function deleteNetWorthProjection(userId: string, id: number) {
   await db
     .delete(netWorthProjections)
     .where(eq(netWorthProjections.id, id));
+
+  return { success: true };
+}
+
+export async function archiveNetWorthEntry(userId: string, id: number) {
+  const existing = await getNetWorthEntryById(id);
+  if (!existing) {
+    return { error: "Registro no encontrado" };
+  }
+  if (existing.userId !== userId) {
+    return { error: "No autorizado" };
+  }
+  if (existing.archivedAt) {
+    return { error: "Ya está archivado" };
+  }
+
+  await db
+    .update(netWorthEntries)
+    .set({ archivedAt: new Date(), updatedAt: new Date() })
+    .where(eq(netWorthEntries.id, id));
+
+  return { success: true };
+}
+
+export async function unarchiveNetWorthEntry(userId: string, id: number) {
+  const existing = await getNetWorthEntryById(id);
+  if (!existing) {
+    return { error: "Registro no encontrado" };
+  }
+  if (existing.userId !== userId) {
+    return { error: "No autorizado" };
+  }
+  if (!existing.archivedAt) {
+    return { error: "No está archivado" };
+  }
+
+  await db
+    .update(netWorthEntries)
+    .set({ archivedAt: null, updatedAt: new Date() })
+    .where(eq(netWorthEntries.id, id));
 
   return { success: true };
 }

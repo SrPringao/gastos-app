@@ -466,16 +466,47 @@ export function PatrimonioEntrySheet({
         </FormSection>
 
         {isEditing && (
-          <GroupBox variant="mobile">
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(true)}
-              disabled={saving}
-              className="text-eb-red min-h-12 w-full px-4 text-center text-[16px]"
-            >
-              Eliminar de Patrimonio
-            </button>
-          </GroupBox>
+          <>
+            {draft.kind === "asset" && draft.assetKind === "receivable" && (
+              <GroupBox variant="mobile">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    setSaving(true);
+                    setError(null);
+                    try {
+                      const res = await fetch(`/api/net-worth/entries/${entry.id}/archive`, { 
+                        method: entry.archivedAt ? "DELETE" : "POST" 
+                      });
+                      if (!res.ok) {
+                        const data = await res.json().catch(() => null);
+                        setError(data?.error || `Error al ${entry.archivedAt ? "desarchivar" : "archivar"}`);
+                        return;
+                      }
+                      onClose();
+                      onSaved();
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                  disabled={saving}
+                  className="text-eb-link min-h-12 w-full px-4 text-center text-[16px]"
+                >
+                  {entry.archivedAt ? "Desarchivar" : "Archivar"}
+                </button>
+              </GroupBox>
+            )}
+            <GroupBox variant="mobile">
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={saving}
+                className="text-eb-red min-h-12 w-full px-4 text-center text-[16px]"
+              >
+                Eliminar de Patrimonio
+              </button>
+            </GroupBox>
+          </>
         )}
 
         {error && <p className="text-eb-red px-4 text-[14px]">{error}</p>}

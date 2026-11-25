@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowDownIcon,
   BanknoteIcon,
   CheckIcon,
@@ -125,11 +127,13 @@ function IconAction({
   );
 }
 
-/** Acciones de escritorio (solo en hover): ordenar, editar, borrar */
+/** Acciones de escritorio (solo en hover): ordenar, editar, archivar, borrar */
 type RowActions = {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onEdit: () => void;
+  onArchive?: () => void;
+  onUnarchive?: () => void;
   onDelete: () => void;
   name: string;
 };
@@ -150,6 +154,16 @@ function HoverActions({ actions }: { actions: RowActions }) {
       <IconAction label={`Editar ${actions.name}`} onClick={actions.onEdit}>
         <PencilIcon size={14} strokeWidth={2} />
       </IconAction>
+      {actions.onArchive && (
+        <IconAction label={`Archivar ${actions.name}`} onClick={actions.onArchive}>
+          <ArchiveIcon size={14} strokeWidth={2} />
+        </IconAction>
+      )}
+      {actions.onUnarchive && (
+        <IconAction label={`Desarchivar ${actions.name}`} onClick={actions.onUnarchive}>
+          <ArchiveRestoreIcon size={14} strokeWidth={2} />
+        </IconAction>
+      )}
       <IconAction label={`Eliminar ${actions.name}`} onClick={actions.onDelete} tone="destructive">
         <Trash2Icon size={14} strokeWidth={2} />
       </IconAction>
@@ -267,6 +281,7 @@ function dueText(days: number): string {
 export function NetWorthView({
   accounts,
   entries,
+  archivedEntries,
   projections,
   contacts,
   highlightEntryId,
@@ -274,6 +289,7 @@ export function NetWorthView({
 }: {
   accounts: Account[];
   entries: NetWorthEntry[];
+  archivedEntries: NetWorthEntry[];
   projections: NetWorthProjection[];
   /** Personas guardadas (archivadas incluidas, para nombrar sus grupos) */
   contacts: Contact[];
@@ -324,6 +340,14 @@ export function NetWorthView({
   const incomes = assets.filter((e) => resolveAssetKind(e) === "income");
   const activeDebts = debts.filter((e) => e.amount > 0);
   const zeroDebts = debts.filter((e) => e.amount === 0);
+  
+  const archivedAssets = archivedEntries.filter((e) => e.kind === "asset");
+  const archivedDebts = archivedEntries.filter((e) => e.kind === "debt");
+  const archivedReceivables = groupReceivables(
+    archivedAssets.filter((e) => resolveAssetKind(e) === "receivable"),
+    contactNames
+  );
+  const totalArchived = archivedEntries.reduce((sum, e) => sum + e.amount, 0);
 
   const totalAssets = assets.reduce((sum, e) => sum + e.amount, 0);
   const totalDebts = debts.reduce((sum, e) => sum + e.amount, 0);
@@ -356,6 +380,28 @@ export function NetWorthView({
     }
   }
 
+  async function archiveEntry(entry: NetWorthEntry) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/net-worth/entries/${entry.id}/archive`, { method: "POST" });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function unarchiveEntry(entry: NetWorthEntry) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await fetch(`/api/net-worth/entries/${entry.id}/archive`, { method: "DELETE" });
+      refresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   /**
    * Mueve una entrada dentro de su seccion: intercambia su lugar con el
    * vecino de la seccion dentro del orden global de su tipo (positivo/deuda).
@@ -381,13 +427,16 @@ export function NetWorthView({
     }
   }
 
-  function rowActions(section: NetWorthEntry[], index: number): RowActions {
+  function rowActions(section: NetWorthEntry[], index: number, archived = false): RowActions {
     const entry = section[index];
+    const canArchive = entry.kind === "asset" && resolveAssetKind(entry) === "receivable";
     return {
       name: entry.label,
-      onMoveUp: index > 0 ? () => move(section, index, -1) : undefined,
-      onMoveDown: index < section.length - 1 ? () => move(section, index, 1) : undefined,
+      onMoveUp: !archived && index > 0 ? () => move(section, index, -1) : undefined,
+      onMoveDown: !archived && index < section.length - 1 ? () => move(section, index, 1) : undefined,
       onEdit: () => openEntry(entry.kind, entry),
+      onArchive: !archived && canArchive ? () => archiveEntry(entry) : undefined,
+      onUnarchive: archived ? () => unarchiveEntry(entry) : undefined,
       onDelete: () => deleteEntry(entry),
     };
   }
@@ -620,6 +669,68 @@ export function NetWorthView({
               actions={rowActions(incomes, index)}
             />
           ))}
+        </Section>
+      )}
+
+      {archivedReceivables.length > 0 && (
+        <Section title="Archivados" total={archivedReceivables.length > 0 ? money(totalArchived, { cents: false }) : undefined}>
+          {archivedReceivables.map((group) => {
+            if (group.entries.length === 1) {
+              const entry = group.entries[0];
+              const sectionEntries = archivedReceivables.flatMap((g) => g.entries);
+              return (
+                <NetWorthRow
+                  key={group.key}
+                  leading={<PersonAvatar name={group.name} />}
+                  title={group.name}
+                  titleClassName="text-eb-text-muted"
+                  subtitle={group.concepts.length > 0 ? group.concepts.join(" · ") : undefined}
+                  trailing={<Money value={group.total} private="netWorth" className="text-[16px] font-medium text-eb-text-muted" />}
+                  onActivate={edit(entry)}
+        entryId={entry.id}
+                  actions={rowActions(sectionEntries, sectionEntries.indexOf(entry), true)}
+                />
+              );
+            }
+            const isOpen = !!expanded[`archived-${group.key}`];
+            return (
+              <div key={group.key} className="eb-row">
+                <NetWorthRow
+                  leading={<PersonAvatar name={group.name} />}
+                  title={group.name}
+                  titleClassName="text-eb-text-muted"
+                  subtitle={group.concepts.join(" · ")}
+                  ariaExpanded={isOpen}
+                  trailing={
+                    <span className="flex items-center gap-2">
+                      <Money value={group.total} private="netWorth" className="text-[16px] font-medium text-eb-text-muted" />
+                      <ChevronDownIcon
+                        size={14}
+                        strokeWidth={2.4}
+                        className={cn("text-eb-chevron transition-transform", isOpen && "rotate-180")}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  }
+                  onActivate={() => setExpanded((prev) => ({ ...prev, [`archived-${group.key}`]: !isOpen }))}
+                />
+                {isOpen &&
+                  group.entries.map((entry, index) => (
+                    <NetWorthRow
+                      key={entry.id}
+                      indent
+                      leading={null}
+                      title={entry.label}
+                      titleClassName="text-[15px] text-eb-text-muted"
+                      trailing={<Money value={entry.amount} private="netWorth" className="text-[15px] text-eb-text-muted" />}
+                      onActivate={edit(entry)}
+        entryId={entry.id}
+                      actions={rowActions(group.entries, index, true)}
+                    />
+                  ))}
+              </div>
+            );
+          })}
         </Section>
       )}
     </div>

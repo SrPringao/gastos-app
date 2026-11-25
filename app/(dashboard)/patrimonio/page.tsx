@@ -1,6 +1,6 @@
 import { getCurrentUserId } from "@/lib/auth";
 import { getAccounts } from "@/lib/services/accounts";
-import { getNetWorthEntries, getNetWorthProjections } from "@/lib/services/net-worth";
+import { getNetWorthEntries, getNetWorthProjections, getArchivedNetWorthEntries } from "@/lib/services/net-worth";
 import { getContacts } from "@/lib/services/contacts";
 import { NetWorthView } from "@/components/net-worth/net-worth-view";
 import { PatrimonioReportCard } from "@/components/net-worth/patrimonio-report-card";
@@ -19,9 +19,10 @@ export default async function PatrimonioPage({
   const { entry } = await searchParams;
   const highlightEntryId = entry && /^\d+$/.test(entry) ? Number(entry) : undefined;
 
-  const [accounts, netWorthEntries, projections, contacts] = await Promise.all([
+  const [accounts, netWorthEntries, archivedEntries, projections, contacts] = await Promise.all([
     getAccounts(userId),
     getNetWorthEntries(userId),
+    getArchivedNetWorthEntries(userId),
     getNetWorthProjections(userId),
     getContacts(userId, { includeArchived: true }),
   ]);
@@ -30,6 +31,7 @@ export default async function PatrimonioPage({
     <NetWorthView
       accounts={accounts}
       entries={netWorthEntries}
+      archivedEntries={archivedEntries}
       projections={projections}
       contacts={contacts}
       highlightEntryId={highlightEntryId}
