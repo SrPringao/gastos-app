@@ -16,13 +16,15 @@ export type ManagedContact = {
   /** Positivos ligados y lo que suman (centavos) */
   entries: number;
   balance: number;
+  /** Sin positivos, ni archivados: se puede borrar */
+  deletable: boolean;
 };
 
-async function request(url: string, method: "PATCH" | "POST", body: unknown) {
+async function request(url: string, method: "PATCH" | "POST" | "DELETE", body?: unknown) {
   const res = await fetch(url, {
     method,
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    headers: body === undefined ? undefined : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (res.ok) return null;
   const data = await res.json().catch(() => null);
@@ -147,19 +149,36 @@ function ContactRow({ contact, others }: { contact: ManagedContact; others: Mana
             </p>
           )}
 
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() =>
-              run(
-                () => request(`/api/contacts/${contact.id}`, "PATCH", { archived: !contact.archived }),
-                contact.archived ? `${contact.name} restaurada` : `${contact.name} archivada`
-              )
-            }
-            className={cn("self-start text-[15px]", contact.archived ? "text-eb-link" : "text-eb-red")}
-          >
-            {contact.archived ? "Restaurar" : "Archivar"}
-          </button>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                run(
+                  () => request(`/api/contacts/${contact.id}`, "PATCH", { archived: !contact.archived }),
+                  contact.archived ? `${contact.name} restaurada` : `${contact.name} archivada`
+                )
+              }
+              className={cn("text-[15px]", contact.archived ? "text-eb-link" : "text-eb-red")}
+            >
+              {contact.archived ? "Restaurar" : "Archivar"}
+            </button>
+            {contact.deletable && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  run(
+                    () => request(`/api/contacts/${contact.id}`, "DELETE"),
+                    `${contact.name} borrada`
+                  )
+                }
+                className="text-eb-red text-[15px] disabled:opacity-40"
+              >
+                Borrar
+              </button>
+            )}
+          </div>
           {error && <p className="text-eb-red text-[13px]">{error}</p>}
         </div>
       )}
@@ -178,7 +197,7 @@ export function ContactsManager({ contacts }: { contacts: ManagedContact[] }) {
       <CardHeader>
         <CardTitle>Personas</CardTitle>
         <p className="text-muted-foreground text-sm font-normal">
-          Las personas que te deben en Patrimonio. Fusiona duplicados o archiva a quien ya no uses.
+          Las personas que te deben en Patrimonio. Fusiona duplicados, archiva a quien ya no uses o borra a quien no tenga deudas.
         </p>
       </CardHeader>
       <CardContent>

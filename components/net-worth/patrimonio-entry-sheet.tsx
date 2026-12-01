@@ -172,12 +172,18 @@ export function PatrimonioEntrySheet({
     return all
       .filter((c) => !c.archivedAt || c.id === draft.contactId)
       .map((c) => {
-        const own = entries.filter(
-          (e) => e.kind === "asset" && e.contactId === c.id && resolveAssetKind(e) === "receivable" && e.id !== entry?.id
+        const linked = entries.filter((e) => e.contactId === c.id);
+        const own = linked.filter(
+          (e) =>
+            e.kind === "asset" &&
+            !e.archivedAt &&
+            resolveAssetKind(e) === "receivable" &&
+            e.id !== entry?.id
         );
         return {
           id: c.id,
           name: c.name,
+          entries: linked.length,
           balance: own.reduce((sum, e) => sum + e.amount, 0),
           // Ultimo cambio de sus positivos; sin positivos, cuando se creo
           lastUsed:
@@ -268,6 +274,35 @@ export function PatrimonioEntrySheet({
     }
   }
 
+  const canArchive = !!entry && entry.kind === "asset" && resolveAssetKind(entry) === "receivable";
+
+  async function setArchived(archived: boolean) {
+    if (!entry) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/net-worth/entries/${entry.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        setError(data?.error || "Error al archivar");
+        return;
+      }
+      showToast({
+        message: archived
+          ? "Archivada. Ya no cuenta en tu patrimonio."
+          : "Restaurada. Vuelve a contar en tu patrimonio.",
+      });
+      onClose();
+      onSaved();
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function remove() {
     if (!entry) return;
     setConfirmDelete(false);
@@ -298,7 +333,14 @@ export function PatrimonioEntrySheet({
   ) : (
     "Monto"
   );
-  const defaultFooter = draft.kind === "asset" ? "Suma a tu patrimonio" : "Resta a tu patrimonio";
+  const defaultFooter =
+    isEditing && entry.archivedAt
+      ? "Archivada. No suma a tu patrimonio"
+      : isEditing && resolveAssetKind(entry) === "income" && !entry.included
+        ? "Apagado. No suma a tu patrimonio"
+        : draft.kind === "asset"
+          ? "Suma a tu patrimonio"
+          : "Resta a tu patrimonio";
   let heroFooter: React.ReactNode = defaultFooter;
   if (isEditing && amountCents !== null && amountCents !== entry.amount) {
     const diff = amountCents - entry.amount;
@@ -464,6 +506,28 @@ export function PatrimonioEntrySheet({
             />
           </GroupBox>
         </FormSection>
+
+        {entry && canArchive && (
+          <FormSection
+            variant="mobile"
+            footer={
+              entry.archivedAt
+                ? "Vuelve a aparecer en Te deben y a sumar a tu patrimonio."
+                : "Se queda la persona, el monto y el concepto. Deja de aparecer en Te deben y de sumar a tu patrimonio."
+            }
+          >
+            <GroupBox variant="mobile">
+              <button
+                type="button"
+                onClick={() => setArchived(!entry.archivedAt)}
+                disabled={saving}
+                className="text-eb-link min-h-12 w-full px-4 text-center text-[16px] disabled:opacity-40"
+              >
+                {entry.archivedAt ? "Restaurar" : "Archivar"}
+              </button>
+            </GroupBox>
+          </FormSection>
+        )}
 
         {isEditing && (
           <GroupBox variant="mobile">

@@ -223,6 +223,8 @@
   --eb-hero-tint: rgba(94,107,255,0.08);
   --eb-separator: rgba(0,0,0,0.08);
   --eb-fill-subtle: rgba(0,0,0,0.035);
+  --eb-row-hover: rgba(0,0,0,0.06);
+  --eb-row-press: rgba(0,0,0,0.12);
   --eb-well: rgba(0,0,0,0.04);
   --eb-well-ring: rgba(0,0,0,0.04);
   --eb-track: rgba(0,0,0,0.06);
@@ -322,6 +324,8 @@
   --eb-hero-tint: rgba(94,107,255,0.14);
   --eb-separator: rgba(255,255,255,0.06);
   --eb-fill-subtle: rgba(255,255,255,0.035);
+  --eb-row-hover: rgba(255,255,255,0.08);
+  --eb-row-press: rgba(255,255,255,0.14);
   --eb-well: rgba(0,0,0,0.30);
   --eb-well-ring: rgba(255,255,255,0.05);
   --eb-track: rgba(0,0,0,0.45);
@@ -527,9 +531,13 @@
 .eb-link:hover { color: var(--eb-link-hover); }
 
 /* Fila de lista: hover suave; las acciones solo aparecen con hover/foco */
-.eb-row { transition: background-color 150ms ease; }
+.eb-row { transition: background-color 120ms ease; }
 .eb-row:hover, .eb-row:focus-within { background: var(--eb-fill-subtle); }
 .eb-row--static:hover, .eb-row--static:focus-within { background: transparent; }
+/* Fila que abre algo: el hover tenue no se lee como boton, y en tactil no hay hover */
+.eb-row--hit { cursor: pointer; }
+.eb-row--hit:hover { background: var(--eb-row-hover); }
+.eb-row--hit:active { background: var(--eb-row-press); transition-duration: 0s; }
 .eb-row-actions { opacity: 0; pointer-events: none; transition: opacity 150ms ease; }
 .eb-row:hover .eb-row-actions,
 .eb-row:focus-within .eb-row-actions { opacity: 1; pointer-events: auto; }

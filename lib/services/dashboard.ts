@@ -160,6 +160,26 @@ export async function getSpentByAccountThisMonth(
     .orderBy(sql`COALESCE(SUM(${expenses.amount}), 0)::int DESC`);
 }
 
+/** Total y cantidad de gastos de cada dia del mes */
+export async function getSpentByDayThisMonth(userId: string, monthKey?: string) {
+  const { start, end } = getMonthBounds(undefined, undefined, monthKey);
+  return db
+    .select({
+      day: sql<string>`TO_CHAR(DATE(${expenses.date}), 'YYYY-MM-DD')`,
+      total: sql<number>`COALESCE(SUM(${expenses.amount}), 0)::int`,
+      count: sql<number>`COUNT(*)::int`,
+    })
+    .from(expenses)
+    .where(
+      and(
+        eq(expenses.userId, userId),
+        sql`DATE(${expenses.date}) >= ${start}::date`,
+        sql`DATE(${expenses.date}) <= ${end}::date`
+      )
+    )
+    .groupBy(sql`DATE(${expenses.date})`);
+}
+
 export async function getRecentExpenses(
   userId: string,
   limit = 5,

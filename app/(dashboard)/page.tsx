@@ -11,6 +11,7 @@ import {
   getTotalSpentThisMonth,
   getSpentByAccountThisMonth,
   getRecentExpenses,
+  getSpentByDayThisMonth,
 } from "@/lib/services/dashboard";
 import {
   buildAccountBalances,
@@ -74,6 +75,7 @@ export default async function DashboardPage({
     totalSpent,
     spentByAccount,
     recentExpenses,
+    spentByDay,
     budget,
     netWorthEntries,
     defaultBudget,
@@ -83,6 +85,7 @@ export default async function DashboardPage({
     getTotalSpentThisMonth(userId, monthKey),
     getSpentByAccountThisMonth(userId, monthKey),
     getRecentExpenses(userId, 5, monthKey),
+    getSpentByDayThisMonth(userId, monthKey),
     getMonthlyBudget(userId, monthKey),
     getNetWorthEntries(userId),
     getDefaultBudget(userId),
@@ -100,7 +103,7 @@ export default async function DashboardPage({
     today,
   });
   const payments = buildUpcomingPayments(
-    netWorthEntries.filter((e) => e.kind === "debt"),
+    netWorthEntries.filter((e) => e.kind === "debt" && !e.archivedAt),
     today,
     paymentScheduleByAccount(allAccounts),
   );
@@ -144,6 +147,9 @@ export default async function DashboardPage({
     archived: !!a.archivedAt,
   }));
   const editCategories = categories.map((c) => ({ id: c.id, name: c.name }));
+  const dayTotals = Object.fromEntries(
+    spentByDay.map((row) => [row.day, { total: row.total, count: row.count }])
+  );
 
   return (
     <>
@@ -199,6 +205,7 @@ export default async function DashboardPage({
             expenses={recentExpenses}
             accounts={editAccounts}
             categories={editCategories}
+            dayTotals={dayTotals}
           />
 
           <AccountsCarousel balanceItems={accountBalances} spendItems={spendItems} monthLabel={month} />
@@ -249,6 +256,7 @@ export default async function DashboardPage({
               expenses={recentExpenses}
               accounts={editAccounts}
               categories={editCategories}
+              dayTotals={dayTotals}
               className="col-span-12 min-[1000px]:col-span-7"
             />
             <AccountsOverviewCard

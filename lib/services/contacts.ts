@@ -76,6 +76,25 @@ export async function renameContact(userId: string, id: number, rawName: string)
   return { success: true as const };
 }
 
+/**
+ * Borra una persona solo si no tiene ningun positivo ligado, ni archivado.
+ * Si tiene deudas, hay que archivarlas o borrarlas antes.
+ */
+export async function deleteContact(userId: string, id: number) {
+  const contact = await getContactById(userId, id);
+  if (!contact) return { error: "Persona no encontrada" };
+  const linked = await db
+    .select({ id: netWorthEntries.id })
+    .from(netWorthEntries)
+    .where(and(eq(netWorthEntries.userId, userId), eq(netWorthEntries.contactId, id)))
+    .limit(1);
+  if (linked[0]) {
+    return { error: "Tiene deudas registradas. Archivalas o borralas antes." };
+  }
+  await db.delete(contacts).where(eq(contacts.id, id));
+  return { success: true as const };
+}
+
 /** Archivar oculta la persona de los chips; sus positivos se conservan */
 export async function setContactArchived(userId: string, id: number, archived: boolean) {
   const contact = await getContactById(userId, id);

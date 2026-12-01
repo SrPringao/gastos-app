@@ -19,13 +19,15 @@ export default async function PreferenciasPage() {
   // Activas primero; archivadas al final
   const managed: ManagedContact[] = contacts
     .map((c) => {
-      const own = entries.filter((e) => e.contactId === c.id);
+      const linked = entries.filter((e) => e.contactId === c.id);
+      const own = linked.filter((e) => !e.archivedAt);
       return {
         id: c.id,
         name: c.name,
         archived: !!c.archivedAt,
         entries: own.length,
         balance: own.reduce((sum, e) => sum + e.amount, 0),
+        deletable: linked.length === 0,
       };
     })
     .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, "es-MX"));

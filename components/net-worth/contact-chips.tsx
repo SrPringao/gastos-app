@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { CheckIcon, PlusIcon } from "lucide-react";
-import { EbSheet } from "@/components/ui/eb/sheet";
+import { CheckIcon, PlusIcon, XIcon } from "lucide-react";
+import { ActionSheet, EbSheet } from "@/components/ui/eb/sheet";
+import { showToast } from "@/components/ui/eb/toast";
 import { FormSection, GroupBox } from "@/components/ui/eb/form-kit";
 import { contactNameKey } from "@/lib/contacts";
 import { initialOf } from "@/lib/dashboard-metrics";
@@ -18,6 +19,8 @@ export type ContactOption = {
   name: string;
   /** Lo que ya te debe (centavos), sin contar el elemento que se edita */
   balance: number;
+  /** Positivos ligados, archivados incluidos. 0 = se puede borrar */
+  entries: number;
   /** Ultimo uso (ms) para ordenar */
   lastUsed: number;
 };
@@ -34,14 +37,22 @@ function Avatar({ name }: { name: string }) {
   );
 }
 
-function Chip({ option, selected, onToggle }: { option: { name: string }; selected: boolean; onToggle: () => void }) {
+function Chip({
+  option,
+  selected,
+  onToggle,
+  onDelete,
+}: {
+  option: { name: string };
+  selected: boolean;
+  onToggle: () => void;
+  onDelete?: () => void;
+}) {
   return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onToggle}
+    <span
       className={cn(
-        "flex h-[34px] max-w-full items-center gap-2 rounded-[17px] pr-3 pl-1 text-[14px]",
+        "flex h-[34px] max-w-full items-center rounded-[17px] pl-1 text-[14px]",
+        onDelete ? "pr-1" : "pr-3",
         selected ? "text-eb-text-strong font-medium" : "text-eb-text-muted"
       )}
       style={
@@ -50,9 +61,26 @@ function Chip({ option, selected, onToggle }: { option: { name: string }; select
           : { background: "var(--eb-glass-bg)" }
       }
     >
-      <Avatar name={option.name} />
-      <span className="truncate">{option.name}</span>
-    </button>
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={onToggle}
+        className="flex h-full min-w-0 cursor-pointer items-center gap-2 active:opacity-70"
+      >
+        <Avatar name={option.name} />
+        <span className="truncate">{option.name}</span>
+      </button>
+      {onDelete && (
+        <button
+          type="button"
+          aria-label={`Borrar a ${option.name}`}
+          onClick={onDelete}
+          className="text-eb-text-tertiary flex size-[26px] flex-none cursor-pointer items-center justify-center rounded-full active:bg-black/10 active:opacity-70"
+        >
+          <XIcon size={13} strokeWidth={2.4} />
+        </button>
+      )}
+    </span>
   );
 }
 
@@ -89,8 +117,12 @@ export function ContactChips({
   const [error, setError] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
+  const [removedIds, setRemovedIds] = useState<number[]>([]);
+  const [pendingDelete, setPendingDelete] = useState<ContactOption | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
-  const sorted = sortContactOptions(options);
+  const available = options.filter((option) => !removedIds.includes(option.id));
+  const sorted = sortContactOptions(available);
   let visible = sorted.slice(0, MAX_CHIPS);
   // La persona elegida siempre queda a la vista
   const selectedOption = sorted.find((o) => o.id === value);
@@ -111,6 +143,26 @@ export function ContactChips({
     setAdding(false);
     setDraft("");
     setError(null);
+  }
+
+  async function confirmDelete() {
+    const option = pendingDelete;
+    if (!option || deleting) return;
+    setDeleting(true);
+    try {
+      const res = await fetch(`/api/contacts/${option.id}`, { method: "DELETE" });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast({ message: data?.error || "No se pudo borrar" });
+        return;
+      }
+      setRemovedIds((ids) => [...ids, option.id]);
+      if (value === option.id) onChange(null);
+      setPendingDelete(null);
+      showToast({ message: `${option.name} borrada` });
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function add() {
@@ -160,7 +212,13 @@ export function ContactChips({
         style={{ background: "var(--eb-group-solid)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.06)" }}
       >
         {visible.map((option) => (
-          <Chip key={option.id} option={option} selected={option.id === value} onToggle={() => toggle(option.id)} />
+          <Chip
+            key={option.id}
+            option={option}
+            selected={option.id === value}
+            onToggle={() => toggle(option.id)}
+            onDelete={option.entries === 0 ? () => setPendingDelete(option) : undefined}
+          />
         ))}
         {sorted.length > MAX_CHIPS && (
           <button
@@ -261,32 +319,55 @@ export function ContactChips({
             <p className="text-eb-text-tertiary px-4 py-3.5 text-[15px]">Nadie con ese nombre.</p>
           ) : (
             filtered.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={option.id === value}
-                onClick={() => {
-                  onChange(option.id);
-                  setShowAll(false);
-                  setQuery("");
-                }}
-                className="text-eb-text flex min-h-[52px] w-full items-center gap-3 px-4 text-left"
-              >
-                <Avatar name={option.name} />
-                <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-[16px]">{option.name}</span>
-                  {option.balance > 0 && (
-                    <span className="text-eb-text-tertiary text-[12px]">Te debe {formatMoney(option.balance)}</span>
+              <div key={option.id} className="flex min-h-[52px] items-center gap-3 px-4">
+                <button
+                  type="button"
+                  aria-pressed={option.id === value}
+                  onClick={() => {
+                    onChange(option.id);
+                    setShowAll(false);
+                    setQuery("");
+                  }}
+                  className="text-eb-text flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 text-left active:opacity-70"
+                >
+                  <Avatar name={option.name} />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate text-[16px]">{option.name}</span>
+                    {option.balance > 0 && (
+                      <span className="text-eb-text-tertiary text-[12px]">Te debe {formatMoney(option.balance)}</span>
+                    )}
+                  </span>
+                  {option.id === value && (
+                    <CheckIcon size={18} strokeWidth={2.6} className="text-eb-link flex-none" aria-hidden="true" />
                   )}
-                </span>
-                {option.id === value && (
-                  <CheckIcon size={18} strokeWidth={2.6} className="text-eb-link flex-none" aria-hidden="true" />
+                </button>
+                {option.entries === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(option)}
+                    className="text-eb-red flex-none cursor-pointer py-2 text-[14px] active:opacity-70"
+                  >
+                    Borrar
+                  </button>
                 )}
-              </button>
+              </div>
             ))
           )}
         </GroupBox>
       </EbSheet>
+
+      <ActionSheet
+        open={pendingDelete != null}
+        message={
+          pendingDelete
+            ? `¿Borrar a ${pendingDelete.name}? No tiene deudas registradas.`
+            : undefined
+        }
+        actions={[{ label: deleting ? "Borrando..." : "Borrar", destructive: true, onSelect: confirmDelete }]}
+        onCancel={() => {
+          if (!deleting) setPendingDelete(null);
+        }}
+      />
     </FormSection>
   );
 }

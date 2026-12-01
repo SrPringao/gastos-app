@@ -12,6 +12,7 @@ import {
   getNetWorthEntries,
   getNetWorthProjections,
 } from "@/lib/services/net-worth";
+import { resolveAssetKind } from "@/lib/dashboard-metrics";
 import { formatDate, todayDateString } from "@/lib/utils/dates";
 import type { CurrentUser } from "@/lib/auth";
 import type { PatrimonioReportOptions } from "@/lib/reports/report-options";
@@ -140,7 +141,12 @@ export async function getPatrimonioReportData(
     accounts.find((a) => a.id === id)?.name;
 
   const assets = entries
-    .filter((e) => e.kind === "asset")
+    .filter(
+      (e) =>
+        e.kind === "asset" &&
+        !e.archivedAt &&
+        (resolveAssetKind(e) !== "income" || e.included)
+    )
     .map((e) => ({
       label: e.label,
       detail: accountName(e.accountId),
@@ -148,7 +154,7 @@ export async function getPatrimonioReportData(
       amountCents: e.amount,
     }));
   const debts = entries
-    .filter((e) => e.kind === "debt")
+    .filter((e) => e.kind === "debt" && !e.archivedAt)
     .map((e) => {
       const due = e.dueDate ? formatDate(e.dueDate) : null;
       const extra = [accountName(e.accountId), due ? `limite ${due}` : null]

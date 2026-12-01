@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   ArrowDownIcon,
   BanknoteIcon,
   CheckIcon,
@@ -24,7 +26,9 @@ import { GroupHeader } from "@/components/ui/eb/grouped-list";
 import { PageGlow } from "@/components/ui/eb/page-glow";
 import { MobileHeader, HeaderIconButton } from "@/components/mobile-header";
 import { PRIVATE_MASK, usePrivacy } from "@/components/privacy";
+import { showToast } from "@/components/ui/eb/toast";
 import { PatrimonioEntrySheet } from "@/components/net-worth/patrimonio-entry-sheet";
+import { ActionSheet } from "@/components/ui/eb/sheet";
 import { ProjectionDialog } from "@/components/net-worth/projection-dialog";
 import { accountTone } from "@/lib/account-colors";
 import {
@@ -44,6 +48,8 @@ import { cn } from "@/lib/utils";
 import type { Account, Contact, NetWorthEntry, NetWorthProjection } from "@/lib/db/schema";
 
 type DialogState = { type: "projection"; projection?: NetWorthProjection } | null;
+
+const RowBusyContext = createContext({ pendingId: null as number | null, busy: false });
 
 /** Hoja Nuevo/Editar: `key` cambia en cada apertura para reiniciar el formulario */
 type EntrySheetState = { key: number; kind: "asset" | "debt"; entry?: NetWorthEntry };
@@ -91,6 +97,43 @@ function PersonAvatar({ name }: { name: string }) {
   );
 }
 
+function IncludeSwitch({
+  checked,
+  label,
+  disabled,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+      className="relative h-[22px] w-[36px] flex-none cursor-pointer rounded-full transition-[transform,background-color] active:scale-95 disabled:cursor-default disabled:opacity-40"
+      style={{ background: checked ? "#30D158" : "rgba(120,120,128,0.36)" }}
+    >
+      <span
+        aria-hidden="true"
+        className="absolute top-[2px] left-[2px] size-[18px] rounded-full bg-white transition-transform"
+        style={{
+          transform: checked ? "translateX(14px)" : "none",
+          boxShadow: "0 2px 4px rgba(0,0,0,0.28)",
+        }}
+      />
+    </button>
+  );
+}
+
 function IconAction({
   label,
   onClick,
@@ -114,10 +157,10 @@ function IconAction({
         onClick();
       }}
       className={cn(
-        "flex size-[30px] items-center justify-center rounded-[9px] disabled:opacity-30",
+        "flex size-[30px] cursor-pointer items-center justify-center rounded-[9px] transition-[transform,background-color,opacity] active:scale-90 disabled:cursor-default disabled:opacity-30",
         tone === "destructive"
-          ? "text-eb-red bg-[rgba(255,105,97,0.14)]"
-          : "text-eb-text-muted bg-[var(--eb-glass-strong)]"
+          ? "text-eb-red bg-[rgba(255,105,97,0.14)] hover:bg-[rgba(255,105,97,0.24)]"
+          : "text-eb-text-muted bg-[var(--eb-glass-strong)] hover:bg-[var(--eb-row-hover)]"
       )}
     >
       {children}
@@ -130,27 +173,45 @@ type RowActions = {
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onEdit: () => void;
+  onArchive?: () => void;
+  /** true: la accion restaura una archivada */
+  restoring?: boolean;
   onDelete: () => void;
   name: string;
+  accessory?: React.ReactNode;
 };
 
-function HoverActions({ actions }: { actions: RowActions }) {
+function HoverActions({ actions, disabled }: { actions: RowActions; disabled?: boolean }) {
   return (
     <div className="eb-row-actions hidden items-center gap-1.5 md:flex">
+      {actions.accessory}
       {(actions.onMoveUp || actions.onMoveDown) && (
         <>
-          <IconAction label={`Subir ${actions.name}`} onClick={() => actions.onMoveUp?.()} disabled={!actions.onMoveUp}>
+          <IconAction label={`Subir ${actions.name}`} onClick={() => actions.onMoveUp?.()} disabled={disabled || !actions.onMoveUp}>
             <ChevronUpIcon size={14} strokeWidth={2.2} />
           </IconAction>
-          <IconAction label={`Bajar ${actions.name}`} onClick={() => actions.onMoveDown?.()} disabled={!actions.onMoveDown}>
+          <IconAction label={`Bajar ${actions.name}`} onClick={() => actions.onMoveDown?.()} disabled={disabled || !actions.onMoveDown}>
             <ChevronDownIcon size={14} strokeWidth={2.2} />
           </IconAction>
         </>
       )}
-      <IconAction label={`Editar ${actions.name}`} onClick={actions.onEdit}>
+      <IconAction label={`Editar ${actions.name}`} onClick={actions.onEdit} disabled={disabled}>
         <PencilIcon size={14} strokeWidth={2} />
       </IconAction>
-      <IconAction label={`Eliminar ${actions.name}`} onClick={actions.onDelete} tone="destructive">
+      {actions.onArchive && (
+        <IconAction
+          label={actions.restoring ? `Restaurar ${actions.name}` : `Archivar ${actions.name}`}
+          onClick={actions.onArchive}
+          disabled={disabled}
+        >
+          {actions.restoring ? (
+            <ArchiveRestoreIcon size={14} strokeWidth={2} />
+          ) : (
+            <ArchiveIcon size={14} strokeWidth={2} />
+          )}
+        </IconAction>
+      )}
+      <IconAction label={`Eliminar ${actions.name}`} onClick={actions.onDelete} tone="destructive" disabled={disabled}>
         <Trash2Icon size={14} strokeWidth={2} />
       </IconAction>
     </div>
@@ -174,6 +235,8 @@ function NetWorthRow({
   titleClassName,
   ariaExpanded,
   entryId,
+  pending = false,
+  actionsDisabled = false,
 }: {
   leading: React.ReactNode;
   title: React.ReactNode;
@@ -188,8 +251,14 @@ function NetWorthRow({
   ariaExpanded?: boolean;
   /** Ancla para "Ver en Patrimonio" desde Cuentas (?entry=<id>) */
   entryId?: number;
+  /** La peticion de esta fila sigue en curso */
+  pending?: boolean;
+  actionsDisabled?: boolean;
 }) {
   const interactive = !!onActivate;
+  const rowBusy = useContext(RowBusyContext);
+  const isPending = pending || (entryId != null && rowBusy.pendingId === entryId);
+  const actionsOff = actionsDisabled || rowBusy.busy;
   return (
     <div
       id={entryId ? `nw-entry-${entryId}` : undefined}
@@ -205,9 +274,10 @@ function NetWorthRow({
         }
       }}
       className={cn(
-        "eb-row flex items-center gap-3 px-4 outline-none focus-visible:bg-[var(--eb-fill-subtle)]",
+        "eb-row flex items-center gap-3 px-4 outline-none focus-visible:bg-[var(--eb-row-hover)]",
         tall ? "min-h-[60px]" : "min-h-[52px]",
-        interactive && "cursor-pointer",
+        interactive && "eb-row--hit",
+        isPending && "pointer-events-none opacity-60",
         indent && "pl-14"
       )}
     >
@@ -218,7 +288,7 @@ function NetWorthRow({
           {subtitle && <span className="text-eb-text-tertiary truncate text-[13px]">{subtitle}</span>}
           {detail}
         </div>
-        {actions && <HoverActions actions={actions} />}
+        {actions && <HoverActions actions={actions} disabled={actionsOff} />}
         {trailing && <div className="ml-1 shrink-0 text-right">{trailing}</div>}
       </div>
     </div>
@@ -288,11 +358,22 @@ export function NetWorthView({
   const [view, setView] = useState<"today" | "projected">("today");
   const [expanded, setExpanded] = useState<Record<string, boolean>>(() => {
     // Si el item resaltado esta dentro de un grupo colapsado, se abre
+    const open: Record<string, boolean> = {};
     const target = entries.find((e) => e.id === highlightEntryId);
-    if (!target) return {};
-    if (target.kind === "debt" && target.amount === 0) return { zeroDebts: true };
+    if (!target) return open;
+    if (target.archivedAt) {
+      open.archivedReceivables = true;
+      const archivedKey = receivableGroupKey(target);
+      if (archivedKey) open[archivedKey] = true;
+      return open;
+    }
+    if (target.kind === "debt" && target.amount === 0) {
+      open.zeroDebts = true;
+      return open;
+    }
     const key = receivableGroupKey(target);
-    return key ? { [key]: true } : {};
+    if (key) open[key] = true;
+    return open;
   });
 
   useEffect(() => {
@@ -307,14 +388,19 @@ export function NetWorthView({
   const [entrySheet, setEntrySheet] = useState<EntrySheetState | null>(null);
   const [entrySheetOpen, setEntrySheetOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [pendingId, setPendingId] = useState<number | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<NetWorthEntry | null>(null);
+  const busyRef = useRef(false);
+  const [includedOverride, setIncludedOverride] = useState<Record<number, boolean>>({});
   const today = todayDateString();
 
   const accountById = useMemo(() => new Map(accounts.map((a) => [a.id, a])), [accounts]);
   // Los dias restantes de una deuda salen del dia de pago de su tarjeta
   // (saltando el corte que ya se marco como pagado)
   const scheduleByAccount = useMemo(() => paymentScheduleByAccount(accounts), [accounts]);
-  const assets = entries.filter((e) => e.kind === "asset");
-  const debts = entries.filter((e) => e.kind === "debt");
+  const visibleEntries = entries.filter((e) => !e.archivedAt);
+  const assets = visibleEntries.filter((e) => e.kind === "asset");
+  const debts = visibleEntries.filter((e) => e.kind === "debt");
   const accountEntries = assets.filter((e) => resolveAssetKind(e) === "account");
   const contactNames = useMemo(() => new Map(contacts.map((c) => [c.id, c.name])), [contacts]);
   const receivables = groupReceivables(
@@ -322,10 +408,16 @@ export function NetWorthView({
     contactNames
   );
   const incomes = assets.filter((e) => resolveAssetKind(e) === "income");
+  const archivedReceivableEntries = entries.filter(
+    (e) => !!e.archivedAt && e.kind === "asset" && resolveAssetKind(e) === "receivable"
+  );
+  const archivedReceivables = groupReceivables(archivedReceivableEntries, contactNames);
   const activeDebts = debts.filter((e) => e.amount > 0);
   const zeroDebts = debts.filter((e) => e.amount === 0);
 
-  const totalAssets = assets.reduce((sum, e) => sum + e.amount, 0);
+  const countsInPatrimonio = (entry: NetWorthEntry) =>
+    resolveAssetKind(entry) !== "income" || (includedOverride[entry.id] ?? entry.included);
+  const totalAssets = assets.filter(countsInPatrimonio).reduce((sum, e) => sum + e.amount, 0);
   const totalDebts = debts.reduce((sum, e) => sum + e.amount, 0);
   const totalAccounts = accountEntries.reduce((sum, e) => sum + e.amount, 0);
   const net = totalAssets - totalDebts;
@@ -346,13 +438,84 @@ export function NetWorthView({
     setEntrySheetOpen(true);
   }
 
-  async function deleteEntry(entry: NetWorthEntry) {
+  function beginRequest(entryId?: number) {
+    if (busyRef.current) return false;
+    busyRef.current = true;
     setBusy(true);
+    if (entryId != null) setPendingId(entryId);
+    return true;
+  }
+
+  function endRequest() {
+    busyRef.current = false;
+    setBusy(false);
+    setPendingId(null);
+  }
+
+  async function setIncomeIncluded(entry: NetWorthEntry, included: boolean) {
+    if (!beginRequest(entry.id)) return;
+    setIncludedOverride((prev) => ({ ...prev, [entry.id]: included }));
+    try {
+      const res = await fetch(`/api/net-worth/entries/${entry.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ included }),
+      });
+      if (!res.ok) {
+        setIncludedOverride((prev) => {
+          const next = { ...prev };
+          delete next[entry.id];
+          return next;
+        });
+        showToast({ message: "No se pudo actualizar" });
+        return;
+      }
+      refresh();
+    } catch {
+      setIncludedOverride((prev) => {
+        const next = { ...prev };
+        delete next[entry.id];
+        return next;
+      });
+      showToast({ message: "No se pudo actualizar" });
+    } finally {
+      endRequest();
+    }
+  }
+
+  async function setEntryArchived(entry: NetWorthEntry, archived: boolean) {
+    if (!beginRequest(entry.id)) return;
+    try {
+      const res = await fetch(`/api/net-worth/entries/${entry.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived }),
+      });
+      if (!res.ok) {
+        showToast({ message: archived ? "No se pudo archivar" : "No se pudo restaurar" });
+        return;
+      }
+      showToast({
+        message: archived
+          ? `${entry.label} archivada. Ya no cuenta en tu patrimonio.`
+          : `${entry.label} restaurada.`,
+        action: archived
+          ? { label: "Deshacer", onClick: () => setEntryArchived(entry, false) }
+          : undefined,
+      });
+      refresh();
+    } finally {
+      endRequest();
+    }
+  }
+
+  async function deleteEntry(entry: NetWorthEntry) {
+    if (!beginRequest(entry.id)) return;
     try {
       await fetch(`/api/net-worth/entries/${entry.id}`, { method: "DELETE" });
       refresh();
     } finally {
-      setBusy(false);
+      endRequest();
     }
   }
 
@@ -363,12 +526,11 @@ export function NetWorthView({
   async function move(section: NetWorthEntry[], index: number, direction: -1 | 1) {
     const neighbor = section[index + direction];
     const current = section[index];
-    if (!neighbor || busy) return;
+    if (!neighbor || !beginRequest(current.id)) return;
     const global = (current.kind === "asset" ? assets : debts).map((e) => e.id);
     const a = global.indexOf(current.id);
     const b = global.indexOf(neighbor.id);
     [global[a], global[b]] = [global[b], global[a]];
-    setBusy(true);
     try {
       await fetch("/api/net-worth/entries/reorder", {
         method: "POST",
@@ -377,18 +539,31 @@ export function NetWorthView({
       });
       refresh();
     } finally {
-      setBusy(false);
+      endRequest();
     }
   }
 
-  function rowActions(section: NetWorthEntry[], index: number): RowActions {
+  function rowActions(
+    section: NetWorthEntry[],
+    index: number,
+    extra?: { archive?: boolean; restoring?: boolean }
+  ): RowActions {
     const entry = section[index];
+    const sortable = !extra?.restoring;
     return {
       name: entry.label,
-      onMoveUp: index > 0 ? () => move(section, index, -1) : undefined,
-      onMoveDown: index < section.length - 1 ? () => move(section, index, 1) : undefined,
+      onMoveUp: sortable && index > 0 ? () => move(section, index, -1) : undefined,
+      onMoveDown: sortable && index < section.length - 1 ? () => move(section, index, 1) : undefined,
       onEdit: () => openEntry(entry.kind, entry),
-      onDelete: () => deleteEntry(entry),
+      onArchive:
+        extra?.archive || extra?.restoring
+          ? () => setEntryArchived(entry, !extra?.restoring)
+          : undefined,
+      restoring: extra?.restoring,
+      onDelete: () => {
+        if (busyRef.current) return;
+        setPendingDelete(entry);
+      },
     };
   }
 
@@ -560,7 +735,7 @@ export function NetWorthView({
                   trailing={<Money value={group.total} private="netWorth" className="text-[16px] font-medium" />}
                   onActivate={edit(entry)}
         entryId={entry.id}
-                  actions={rowActions(sectionEntries, sectionEntries.indexOf(entry))}
+                  actions={rowActions(sectionEntries, sectionEntries.indexOf(entry), { archive: true })}
                 />
               );
             }
@@ -596,7 +771,7 @@ export function NetWorthView({
                       trailing={<Money value={entry.amount} private="netWorth" className="text-[15px]" />}
                       onActivate={edit(entry)}
         entryId={entry.id}
-                      actions={rowActions(group.entries, index)}
+                      actions={rowActions(group.entries, index, { archive: true })}
                     />
                   ))}
               </div>
@@ -607,19 +782,100 @@ export function NetWorthView({
 
       {incomes.length > 0 && (
         <Section title="Por recibir">
-          {incomes.map((entry, index) => (
-            <NetWorthRow
-              key={entry.id}
-              leading={<CategoryTile color="green" icon={ArrowDownIcon} size={30} />}
-              title={entry.label}
-              trailing={
-                <Money value={entry.amount} sign="positive" private="netWorth" className="text-eb-green text-[16px] font-medium" />
-              }
-              onActivate={edit(entry)}
-        entryId={entry.id}
-              actions={rowActions(incomes, index)}
-            />
-          ))}
+          {incomes.map((entry, index) => {
+            const included = includedOverride[entry.id] ?? entry.included;
+            const includeSwitch = (key: string) => (
+              <IncludeSwitch
+                key={key}
+                checked={included}
+                disabled={busy}
+                label={
+                  included
+                    ? `Dejar de contar ${entry.label} en el patrimonio`
+                    : `Contar ${entry.label} en el patrimonio`
+                }
+                onChange={(next) => setIncomeIncluded(entry, next)}
+              />
+            );
+            return (
+              <NetWorthRow
+                key={entry.id}
+                leading={<CategoryTile color={included ? "green" : "gray"} icon={ArrowDownIcon} size={30} />}
+                title={entry.label}
+                titleClassName={included ? undefined : "text-eb-text-muted"}
+                trailing={
+                  <span className="flex items-center">
+                    <span className="mr-2 md:hidden">{includeSwitch("mobile")}</span>
+                    <Money
+                      value={entry.amount}
+                      sign={included ? "positive" : undefined}
+                      private="netWorth"
+                      className={cn(
+                        "text-[16px] font-medium",
+                        included ? "text-eb-green" : "text-eb-text-tertiary"
+                      )}
+                    />
+                  </span>
+                }
+                onActivate={edit(entry)}
+                entryId={entry.id}
+                actions={{ ...rowActions(incomes, index), accessory: includeSwitch("desktop") }}
+              />
+            );
+          })}
+        </Section>
+      )}
+
+      {archivedReceivableEntries.length > 0 && (
+        <Section title="Archivadas">
+          <NetWorthRow
+            leading={
+              <div
+                aria-hidden="true"
+                className="text-eb-text-tertiary flex size-[30px] flex-none items-center justify-center rounded-[8px]"
+                style={{ background: "var(--eb-neutral-tile)" }}
+              >
+                <ArchiveIcon size={16} strokeWidth={2} />
+              </div>
+            }
+            title={`${archivedReceivableEntries.length} ${archivedReceivableEntries.length === 1 ? "archivada" : "archivadas"}`}
+            titleClassName="text-eb-text-muted"
+            subtitle="No cuentan en tu patrimonio"
+            ariaExpanded={!!expanded.archivedReceivables}
+            trailing={
+              <ChevronRightIcon
+                size={14}
+                strokeWidth={2.4}
+                className={cn("text-eb-chevron transition-transform", expanded.archivedReceivables && "rotate-90")}
+                aria-hidden="true"
+              />
+            }
+            onActivate={() =>
+              setExpanded((prev) => ({ ...prev, archivedReceivables: !prev.archivedReceivables }))
+            }
+          />
+          {expanded.archivedReceivables &&
+            archivedReceivables.flatMap((group) =>
+              group.entries.map((entry, index) => {
+                const named = receivableGroupKey(entry) != null;
+                return (
+                  <NetWorthRow
+                    key={entry.id}
+                    indent
+                    leading={null}
+                    title={named ? group.name : entry.label}
+                    subtitle={named ? entry.label : undefined}
+                    titleClassName="text-eb-text-muted"
+                    trailing={
+                      <Money value={entry.amount} private="netWorth" className="text-eb-text-tertiary text-[15px]" />
+                    }
+                    onActivate={edit(entry)}
+                    entryId={entry.id}
+                    actions={rowActions(group.entries, index, { restoring: true })}
+                  />
+                );
+              })
+            )}
         </Section>
       )}
     </div>
@@ -668,7 +924,7 @@ export function NetWorthView({
         <button
           type="button"
           onClick={() => openEntry("debt")}
-          className="eb-row text-eb-link flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-[16px]"
+          className="eb-row eb-row--hit text-eb-link flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-4 text-left text-[16px] active:opacity-70"
         >
           <span
             aria-hidden="true"
@@ -703,7 +959,7 @@ export function NetWorthView({
         <button
           type="button"
           onClick={() => setDialog({ type: "projection" })}
-          className="eb-row text-eb-link flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-[16px]"
+          className="eb-row eb-row--hit text-eb-link flex min-h-[52px] w-full cursor-pointer items-center gap-3 px-4 text-left text-[16px] active:opacity-70"
         >
           <span
             aria-hidden="true"
@@ -719,7 +975,8 @@ export function NetWorthView({
   );
 
   return (
-    // overflow-clip (no hidden): hidden crearia otro contenedor de scroll y romperia el sticky del header movil
+    <RowBusyContext.Provider value={{ pendingId, busy }}>
+    {/* overflow-clip (no hidden): hidden crearia otro contenedor de scroll y romperia el sticky del header movil */}
     <div className="relative overflow-clip">
       <PageGlow variant="net-worth" className="md:hidden" />
       <div className="relative z-[1] mx-auto flex max-w-[1120px] flex-col gap-[26px] px-4 pt-[calc(env(safe-area-inset-top)+8px)] pb-14 md:gap-7 md:px-6 md:pt-10 md:pb-16 lg:px-12">
@@ -801,6 +1058,23 @@ export function NetWorthView({
           onSaved={refresh}
         />
       )}
+      <ActionSheet
+        open={pendingDelete != null}
+        message={pendingDelete ? `¿Eliminar "${pendingDelete.label}" de Patrimonio? Esta acción no se puede deshacer.` : undefined}
+        actions={[
+          {
+            label: "Eliminar",
+            destructive: true,
+            onSelect: () => {
+              const entry = pendingDelete;
+              setPendingDelete(null);
+              if (entry) deleteEntry(entry);
+            },
+          },
+        ]}
+        onCancel={() => setPendingDelete(null)}
+      />
     </div>
+    </RowBusyContext.Provider>
   );
 }

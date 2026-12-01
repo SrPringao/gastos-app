@@ -30,6 +30,8 @@ export async function PATCH(
       assetKind: body.assetKind,
       contact: body.contact,
       contactId: body.contactId,
+      archived: typeof body.archived === "boolean" ? body.archived : undefined,
+      included: typeof body.included === "boolean" ? body.included : undefined,
     });
 
     if ("error" in result) {

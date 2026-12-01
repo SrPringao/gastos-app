@@ -470,6 +470,9 @@ export function EbSheet({
               ? { paddingTop: contentPadding.top, paddingLeft: contentPadding.x, paddingRight: contentPadding.x }
               : null),
             paddingBottom: `calc(${bottomPadding}px + ${keyboard}px)`,
+            // En escritorio la hoja mide segun su contenido y el max-height del
+            // panel solo recorta. Sin este tope el area no llega a hacer scroll.
+            ...(isDesktop && !desktopHeight ? { maxHeight: "calc(min(760px, 90vh) - 72px)" } : null),
           }}
         >
           {children}

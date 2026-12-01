@@ -307,6 +307,7 @@ export type AssetLike = {
   kind: "asset" | "debt";
   sortOrder: number;
   assetKind?: string | null;
+  archivedAt?: Date | null;
 };
 
 export type AccountBalance<A extends AccountLike = AccountLike> = {
@@ -330,7 +331,11 @@ export function buildAccountBalances<A extends AccountLike>(
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const balances = entries
     .filter(
-      (e) => e.kind === "asset" && e.accountId != null && resolveAssetKind(e) === "account"
+      (e) =>
+        e.kind === "asset" &&
+        !e.archivedAt &&
+        e.accountId != null &&
+        resolveAssetKind(e) === "account"
     )
     .map((e) => ({ entry: e, account: byId.get(e.accountId!) }))
     .filter(

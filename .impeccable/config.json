@@ -62,6 +62,12 @@
         "value": "#bf5af2",
         "createdAt": "2026-11-02T01:18:47.249Z",
         "reason": "Claude triage: tonos del circulo arcoiris 'Elegir cualquier color' (conic-gradient en method-form.tsx, commit bd06b6a); representan el espectro completo, no son colores de UI"
+      },
+      {
+        "rule": "design-system-radius",
+        "value": "20px",
+        "createdAt": "2026-12-01T05:24:01.476Z",
+        "reason": "Boton circular de header ya existente: 40px de lado, el radio es la mitad."
       }
     ]
   }

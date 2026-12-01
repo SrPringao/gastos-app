@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { contacts, netWorthEntries, netWorthProjections } from "@/lib/db/schema";
 import { and, eq, ne } from "drizzle-orm";
-import { inferAssetKind } from "@/lib/dashboard-metrics";
+import { inferAssetKind, resolveAssetKind } from "@/lib/dashboard-metrics";
 
 export async function getNetWorthEntries(userId: string | null) {
   if (!userId) return [];
@@ -45,6 +45,10 @@ export type UpdateNetWorthEntryInput = {
   assetKind?: AssetKind | null;
   contact?: string | null;
   contactId?: number | null;
+  /** true archiva (sigue existiendo, no cuenta), false la restaura */
+  archived?: boolean;
+  /** false: un "por recibir" sigue visible pero no suma al patrimonio */
+  included?: boolean;
 };
 
 const ASSET_KINDS = ["account", "receivable", "income"] as const;
@@ -318,6 +322,42 @@ export async function updateNetWorthEntry(
     if (conflict) return conflict;
   }
 
+  const nextKind = kind ?? existing.kind;
+  const nextLabel = label !== undefined ? label.trim() : existing.label;
+  const nextAssetKind = assetKind !== undefined ? assetKind : existing.assetKind;
+  const staysReceivable =
+    nextKind === "asset" &&
+    resolveAssetKind({
+      label: nextLabel,
+      accountId: nextAccountId,
+      assetKind: nextAssetKind,
+    }) === "receivable";
+
+  if (input.archived === true && !staysReceivable) {
+    return { error: "Solo puedes archivar lo que te deben" };
+  }
+
+  const staysIncome =
+    nextKind === "asset" &&
+    resolveAssetKind({
+      label: nextLabel,
+      accountId: nextAccountId,
+      assetKind: nextAssetKind,
+    }) === "income";
+
+  if (input.included === false && !staysIncome) {
+    return { error: "Solo puedes excluir lo que está por recibir" };
+  }
+
+  const nextIncluded = staysIncome ? (input.included ?? existing.included) : true;
+
+  let nextArchivedAt = existing.archivedAt;
+  if (input.archived === true) {
+    nextArchivedAt = existing.archivedAt ?? new Date();
+  } else if (input.archived === false || !staysReceivable) {
+    nextArchivedAt = null;
+  }
+
   const accountChanged =
     accountId !== undefined && accountId !== existing.accountId;
   const turningOn = nextSync && !existing.syncEnabled;
@@ -343,6 +383,8 @@ export async function updateNetWorthEntry(
       ...(assetKind !== undefined && { assetKind }),
       ...(person.contact !== undefined && { contact: person.contact }),
       ...(person.contactId !== undefined && { contactId: person.contactId }),
+      archivedAt: nextArchivedAt,
+      included: nextIncluded,
       syncEnabled: nextSync,
       syncEnabledAt: nextSyncEnabledAt,
       updatedAt: new Date(),
