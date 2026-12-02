@@ -1,22 +1,30 @@
 "use client";
 
 import { useState } from "react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { ActionSheet, EbSheet } from "@/components/ui/eb/sheet";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AmountHero,
+  FormSection,
+  GroupBox,
+  TextRow,
+  centsToAmountInput,
+  parseAmount,
+} from "@/components/ui/eb/form-kit";
+import { showToast } from "@/components/ui/eb/toast";
 import type { NetWorthProjection } from "@/lib/db/schema";
 
+type Draft = { label: string; amount: string };
+
+function draftFrom(projection?: NetWorthProjection): Draft {
+  return {
+    label: projection?.label ?? "",
+    amount: projection ? centsToAmountInput(projection.amount) : "",
+  };
+}
+
 /**
- * Agregar o editar un gasto previsto (concepto + monto). Reemplaza el
- * formulario inline del antiguo "Simulador de gastos previstos".
+ * Agregar o editar un gasto previsto. Montalo con `key` distinto por
+ * apertura para reiniciar el formulario.
  */
 export function ProjectionDialog({
   projection,
@@ -30,12 +38,21 @@ export function ProjectionDialog({
   onSaved: () => void;
 }) {
   const isEditing = !!projection;
-  const [label, setLabel] = useState(projection?.label ?? "");
-  const [amount, setAmount] = useState(projection ? String(projection.amount / 100) : "");
+  const [initial] = useState(() => draftFrom(projection));
+  const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  async function request(url: string, init: RequestInit) {
+  const cents = parseAmount(draft.amount);
+  const valid = draft.label.trim() !== "" && cents !== null && cents > 0;
+  const dirty = draft.label !== initial.label || draft.amount !== initial.amount;
+
+  function update(patch: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  async function request(url: string, init: RequestInit, message: string) {
     setSaving(true);
     setError(null);
     try {
@@ -45,6 +62,7 @@ export function ProjectionDialog({
         setError(data?.error || "Error al guardar");
         return;
       }
+      showToast({ message });
       onOpenChange(false);
       onSaved();
     } finally {
@@ -52,71 +70,84 @@ export function ProjectionDialog({
     }
   }
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const cents = Math.round(parseFloat(amount || "0") * 100);
-    if (!label.trim() || !Number.isFinite(cents) || cents <= 0) {
-      setError("Escribe un concepto y un monto mayor a cero");
-      return;
-    }
-    const body = JSON.stringify({ label: label.trim(), amount: cents });
-    request(isEditing ? `/api/net-worth/projections/${projection.id}` : "/api/net-worth/projections", {
-      method: isEditing ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body,
-    });
+  function save() {
+    if (!valid || cents === null) return;
+    const body = JSON.stringify({ label: draft.label.trim(), amount: cents });
+    request(
+      isEditing ? `/api/net-worth/projections/${projection.id}` : "/api/net-worth/projections",
+      {
+        method: isEditing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body,
+      },
+      isEditing ? "Previsto actualizado" : "Previsto agregado"
+    );
+  }
+
+  function remove() {
+    if (!projection) return;
+    setConfirmDelete(false);
+    request(`/api/net-worth/projections/${projection.id}`, { method: "DELETE" }, "Previsto eliminado");
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader className="text-left">
-          <DialogTitle>{isEditing ? "Editar previsto" : "Agregar previsto"}</DialogTitle>
-          <DialogDescription>Un gasto que ya sabes que viene y resta a tu neto.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="projection-label">Concepto</Label>
-            <Input
-              id="projection-label"
+    <>
+      <EbSheet
+        open={open}
+        onClose={() => onOpenChange(false)}
+        title={isEditing ? "Editar previsto" : "Agregar previsto"}
+        ariaLabel={isEditing ? `Editar ${projection.label}` : "Agregar previsto"}
+        dirty={dirty}
+        action={{
+          label: saving ? "Guardando..." : isEditing ? "Guardar" : "Agregar",
+          onClick: save,
+          disabled: !valid || saving,
+        }}
+      >
+        <AmountHero
+          label="Monto"
+          value={draft.amount}
+          onChange={(amount) => update({ amount })}
+          tint="red"
+          autoFocus={!isEditing}
+          footer="Resta a tu neto en la vista Con previstos"
+        />
+
+        <FormSection variant="mobile">
+          <GroupBox variant="mobile">
+            <TextRow
+              label="Concepto"
+              value={draft.label}
               placeholder="Ej: Renta, Super"
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              autoFocus
+              onChange={(label) => update({ label })}
             />
-          </div>
-          <div className="space-y-2">
-            <Label htmlFor="projection-amount">Monto</Label>
-            <Input
-              id="projection-amount"
-              type="number"
-              inputMode="decimal"
-              step="0.01"
-              min="0"
-              placeholder="0.00"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-            />
-          </div>
-          {error && <p className="text-destructive text-sm">{error}</p>}
-          <DialogFooter className="gap-2 sm:justify-between">
-            {isEditing && (
-              <Button
+          </GroupBox>
+        </FormSection>
+
+        {error && <p className="text-eb-red px-4 text-center text-[14px]">{error}</p>}
+
+        {isEditing && (
+          <FormSection variant="mobile">
+            <GroupBox variant="mobile">
+              <button
                 type="button"
-                variant="ghost"
+                onClick={() => setConfirmDelete(true)}
                 disabled={saving}
-                onClick={() => request(`/api/net-worth/projections/${projection.id}`, { method: "DELETE" })}
-                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                className="text-eb-red min-h-12 w-full px-4 text-center text-[16px] disabled:opacity-40"
               >
-                Eliminar
-              </Button>
-            )}
-            <Button type="submit" disabled={saving}>
-              {saving ? "Guardando..." : isEditing ? "Guardar cambios" : "Agregar"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+                Eliminar previsto
+              </button>
+            </GroupBox>
+          </FormSection>
+        )}
+      </EbSheet>
+
+      <ActionSheet
+        open={confirmDelete}
+        message={projection ? `¿Eliminar "${projection.label}"? Esta acción no se puede deshacer.` : undefined}
+        actions={[{ label: "Eliminar", destructive: true, onSelect: remove }]}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    </>
   );
 }
