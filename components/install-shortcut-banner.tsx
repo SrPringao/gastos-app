@@ -9,16 +9,9 @@ import {
   ZapIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Card, CardContent } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { EbSheet } from "@/components/ui/eb/sheet";
+import { FormSection, GroupBox, TextRow } from "@/components/ui/eb/form-kit";
 
 type ShortcutKind = "automatico" | "manual";
 
@@ -141,89 +134,53 @@ function ShortcutInstallCard({ kind }: { kind: ShortcutKind }) {
         </CardContent>
       </Card>
 
-      <Dialog open={open} onOpenChange={handleOpenChange}>
-        <DialogContent className="max-w-sm">
-          {!token ? (
-            <>
-              <DialogHeader className="text-left">
-                <DialogTitle>Nombra tu token</DialogTitle>
-                <DialogDescription>{config.dialogDescription}</DialogDescription>
-              </DialogHeader>
-              <div className="space-y-1.5">
-                <Label htmlFor={`shortcut-token-name-${kind}`}>
-                  Nombre (opcional)
-                </Label>
-                <Input
-                  id={`shortcut-token-name-${kind}`}
-                  placeholder="Ej. iPhone de Franco"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  autoFocus
-                />
-              </div>
-              {error && <p className="text-destructive text-sm">{error}</p>}
-              <div className="mt-4 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setOpen(false)}
-                  disabled={creating}
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  type="button"
-                  onClick={handleCreate}
-                  disabled={creating}
-                >
-                  {creating ? "Generando..." : "Generar token"}
-                </Button>
-              </div>
-            </>
-          ) : (
-            <>
-              <DialogHeader className="text-left">
-                <DialogTitle>Copia tu token</DialogTitle>
-                <DialogDescription>
-                  Copia tu token antes de integrar el Shortcut. Lo vas a
-                  necesitar pegar cuando Atajos te lo pida al importar.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="bg-muted flex items-center gap-2 rounded-md border p-3">
-                <code className="flex-1 overflow-x-auto text-xs break-all">
-                  {token}
-                </code>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={handleCopy}
-                  aria-label="Copiar token"
-                >
-                  {copied ? (
-                    <CheckIcon className="size-4 text-emerald-500" />
-                  ) : (
-                    <CopyIcon className="size-4" />
-                  )}
-                </Button>
-              </div>
-              <div className="mt-4 flex justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setOpen(false)}
-                >
-                  Cancelar
-                </Button>
-                <Button type="button" onClick={handleContinue}>
-                  Listo, continuar
-                </Button>
-              </div>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <EbSheet
+        open={open}
+        onClose={() => handleOpenChange(false)}
+        title={token ? "Copia tu token" : "Nombra tu token"}
+        dirty={!token && name.trim() !== ""}
+        action={
+          token
+            ? { label: "Listo, continuar", onClick: handleContinue }
+            : {
+                label: creating ? "Generando..." : "Generar",
+                onClick: handleCreate,
+                disabled: creating,
+              }
+        }
+      >
+        {!token ? (
+          <>
+            <p className="text-eb-text-tertiary px-1 text-[13px]">{config.dialogDescription}</p>
+            <FormSection variant="mobile">
+              <GroupBox variant="mobile">
+                <TextRow label="Nombre" value={name} placeholder="Ej. iPhone" onChange={setName} />
+              </GroupBox>
+            </FormSection>
+            {error && <p className="text-eb-red px-4 text-[14px]">{error}</p>}
+          </>
+        ) : (
+          <>
+            <p className="text-eb-text-tertiary px-1 text-[13px]">
+              Cópialo antes de integrar el atajo. Lo vas a pegar cuando Atajos te lo pida.
+            </p>
+            <div
+              className="flex items-center gap-2 rounded-[14px] px-3 py-3"
+              style={{ background: "var(--eb-group-solid)" }}
+            >
+              <code className="text-eb-text flex-1 overflow-x-auto text-[13px] break-all">{token}</code>
+              <button
+                type="button"
+                onClick={handleCopy}
+                aria-label="Copiar token"
+                className="text-eb-link flex size-9 flex-none cursor-pointer items-center justify-center"
+              >
+                {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+              </button>
+            </div>
+          </>
+        )}
+      </EbSheet>
     </>
   );
 }

@@ -1,14 +1,10 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { formatCurrency, formatDate } from "@/lib/utils/dates";
-import { Loader2 } from "lucide-react";
+import { EbSheet } from "@/components/ui/eb/sheet";
+import { GroupBox } from "@/components/ui/eb/form-kit";
+import { Money } from "@/components/ui/eb/money";
+import { formatDate } from "@/lib/utils/dates";
 
 type ExpenseDetail = {
   id: number;
@@ -65,65 +61,35 @@ export function AccountExpensesModal({
   const total = expenses.reduce((acc, exp) => acc + exp.amount, 0);
 
   return (
-    <Dialog open={!!accountId} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md max-h-[80vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>Gastos de {accountName}</DialogTitle>
-        </DialogHeader>
-
-        {loading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="size-6 animate-spin text-muted-foreground" />
+    <EbSheet open={!!accountId} onClose={() => onOpenChange(false)} title={`Gastos de ${accountName}`}>
+      {loading ? (
+        <p className="text-eb-text-tertiary px-4 py-8 text-center text-[14px]">Cargando gastos...</p>
+      ) : expenses.length === 0 ? (
+        <p className="text-eb-text-tertiary px-4 py-8 text-center text-[14px]">No hay gastos registrados.</p>
+      ) : (
+        <>
+          <div className="flex items-baseline justify-between px-1">
+            <Money value={total} sign="negative" className="text-[28px] font-semibold" />
+            <span className="text-eb-text-tertiary text-[13px]">
+              {expenses.length} {expenses.length === 1 ? "gasto" : "gastos"}
+            </span>
           </div>
-        ) : expenses.length === 0 ? (
-          <p className="text-muted-foreground py-8 text-center text-sm">
-            No hay gastos registrados.
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <div className="bg-muted rounded-lg p-4">
-              <p className="text-muted-foreground text-sm">Total</p>
-              <p className="text-2xl font-bold">{formatCurrency(total)}</p>
-              <p className="text-muted-foreground text-xs mt-1">
-                {expenses.length} {expenses.length === 1 ? "gasto" : "gastos"}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              {expenses.map((expense) => (
-                <div
-                  key={expense.id}
-                  className="border rounded-lg p-3 hover:bg-muted/50 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-medium truncate">
-                        {expense.description || "Sin descripcion"}
-                      </p>
-                      <div className="flex items-center gap-2 mt-1">
-                        <p className="text-muted-foreground text-xs">
-                          {formatDate(expense.date)}
-                        </p>
-                        {expense.categoryName && (
-                          <>
-                            <span className="text-muted-foreground text-xs">•</span>
-                            <p className="text-muted-foreground text-xs truncate">
-                              {expense.categoryName}
-                            </p>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                    <p className="font-semibold text-nowrap">
-                      {formatCurrency(expense.amount)}
-                    </p>
-                  </div>
+          <GroupBox variant="mobile">
+            {expenses.map((expense) => (
+              <div key={expense.id} className="flex min-h-[52px] items-center gap-3 px-4">
+                <div className="flex min-w-0 flex-1 flex-col py-2">
+                  <span className="truncate text-[16px]">{expense.description || "Sin descripción"}</span>
+                  <span className="text-eb-text-tertiary truncate text-[12px]">
+                    {formatDate(expense.date)}
+                    {expense.categoryName ? ` · ${expense.categoryName}` : ""}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </DialogContent>
-    </Dialog>
+                <Money value={expense.amount} sign="negative" className="text-[15px] font-medium" />
+              </div>
+            ))}
+          </GroupBox>
+        </>
+      )}
+    </EbSheet>
   );
 }

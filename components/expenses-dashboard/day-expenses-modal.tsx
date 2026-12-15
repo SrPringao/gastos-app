@@ -1,12 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { EbSheet } from "@/components/ui/eb/sheet";
 import { formatCurrency } from "@/lib/utils/dates";
 import { Loader2 } from "lucide-react";
 import {
@@ -193,12 +188,7 @@ export function ExpensesRangeModal({
   }, [expenses, isMultiDay]);
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[85vh] w-[calc(100%-2rem)] flex-col overflow-hidden sm:max-w-3xl lg:max-w-5xl">
-        <DialogHeader className="shrink-0 pr-8">
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-
+    <EbSheet open={open} onClose={() => onOpenChange(false)} title={title}>
         {loading ? (
           <div className="flex items-center justify-center py-8">
             <Loader2 className="size-6 animate-spin text-muted-foreground" />
@@ -219,7 +209,7 @@ export function ExpensesRangeModal({
               </p>
             </div>
 
-            <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1fr)_16rem] md:gap-8 lg:grid-cols-[minmax(0,1fr)_18rem]">
+            <div className="flex min-h-0 flex-col gap-6">
               <div className="min-h-0 min-w-0 overflow-y-auto pr-1">
                 <p className="text-muted-foreground mb-2 text-sm font-medium">
                   Detalle de gastos
@@ -251,7 +241,7 @@ export function ExpensesRangeModal({
                 )}
               </div>
 
-              <div className="hidden min-h-0 flex-col gap-6 overflow-y-auto md:flex">
+              <div className="flex min-h-0 flex-col gap-6">
                 {byAccount.length > 0 && (
                   <div>
                     <p className="text-muted-foreground mb-3 text-sm font-medium">
@@ -347,8 +337,7 @@ export function ExpensesRangeModal({
             </div>
           </div>
         )}
-      </DialogContent>
-    </Dialog>
+    </EbSheet>
   );
 }
 

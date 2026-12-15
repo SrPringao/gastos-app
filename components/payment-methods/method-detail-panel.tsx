@@ -3,15 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+import { ActionSheet } from "@/components/ui/eb/sheet";
 import { showToast } from "@/components/ui/eb/toast";
 import { PatrimonioBalanceQuickAdd } from "./patrimonio-balance-quick-add";
 import { PreviewCard, TYPE_LABELS } from "./method-cards";
@@ -54,43 +46,34 @@ export function ArchiveDialog({
   onArchived: () => void;
 }) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader className="text-left">
-          <DialogTitle>Archivar {item.name}</DialogTitle>
-          <DialogDescription>
-            Se ocultará de Cuentas y de Agregar gasto. Sus {item.usesTotal}{" "}
-            {item.usesTotal === 1 ? "gasto se conserva" : "gastos se conservan"}.
-          </DialogDescription>
-        </DialogHeader>
-        {error && <p className="text-destructive text-sm">{error}</p>}
-        <DialogFooter className="gap-2">
-          <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={busy}>
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            disabled={busy}
-            onClick={async () => {
-              setBusy(true);
-              const res = await updateMethod(item.id, { archived: true });
-              setBusy(false);
-              if (!res.ok) {
-                setError(res.error);
-                return;
-              }
-              onOpenChange(false);
-              onArchived();
-            }}
-          >
-            {busy ? "Archivando..." : "Archivar"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <ActionSheet
+      open={open}
+      message={`Se ocultará de Cuentas y de Agregar gasto. Sus ${item.usesTotal} ${
+        item.usesTotal === 1 ? "gasto se conserva" : "gastos se conservan"
+      }.`}
+      actions={[
+        {
+          label: busy ? "Archivando..." : `Archivar ${item.name}`,
+          destructive: true,
+          onSelect: async () => {
+            if (busy) return;
+            setBusy(true);
+            const res = await updateMethod(item.id, { archived: true });
+            setBusy(false);
+            if (!res.ok) {
+              showToast({ message: res.error });
+              return;
+            }
+            onOpenChange(false);
+            onArchived();
+          },
+        },
+      ]}
+      onCancel={() => {
+        if (!busy) onOpenChange(false);
+      }}
+    />
   );
 }
 

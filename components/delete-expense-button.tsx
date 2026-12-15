@@ -1,16 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { cloneElement, isValidElement, useState } from "react";
 import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
+import { ActionSheet } from "@/components/ui/eb/sheet";
+import { showToast } from "@/components/ui/eb/toast";
 
 type DeleteExpenseButtonProps = {
   expenseId: number;
@@ -28,78 +21,65 @@ export function DeleteExpenseButton({
 }: DeleteExpenseButtonProps) {
   const [open, setOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+
+  function openSheet() {
+    if (!deleting) setOpen(true);
+  }
 
   async function handleConfirmDelete() {
     if (deleting) return;
-    setError(null);
     setDeleting(true);
     try {
-      const res = await fetch(`/api/expenses/${expenseId}`, {
-        method: "DELETE",
-      });
-      if (res.ok) {
-        setOpen(false);
-        onSuccess?.();
-      } else {
-        const data = await res.json();
-        setError(data.error || "Error al eliminar");
+      const res = await fetch(`/api/expenses/${expenseId}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => null);
+        showToast({ message: data?.error || "Error al eliminar" });
+        return;
       }
+      setOpen(false);
+      showToast({ message: "Gasto eliminado" });
+      onSuccess?.();
     } catch {
-      setError("Error al eliminar el gasto");
+      showToast({ message: "Error al eliminar el gasto" });
     } finally {
       setDeleting(false);
     }
   }
 
+  const opener =
+    trigger && isValidElement<{ onClick?: (event: React.MouseEvent) => void }>(trigger) ? (
+      cloneElement(trigger, {
+        onClick: (event: React.MouseEvent) => {
+          trigger.props.onClick?.(event);
+          if (!event.defaultPrevented) openSheet();
+        },
+      })
+    ) : (
+      <button
+        type="button"
+        onClick={openSheet}
+        aria-label="Eliminar gasto"
+        className="text-eb-text-muted flex size-[30px] cursor-pointer items-center justify-center rounded-[9px] active:opacity-70"
+      >
+        <Trash2 className="size-4" />
+      </button>
+    );
+
   return (
-    <Dialog open={open} onOpenChange={(isOpen) => !deleting && setOpen(isOpen)}>
-      <DialogTrigger asChild>
-        {trigger ?? (
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-          aria-label="Eliminar gasto"
-        >
-          <Trash2 className="size-4" />
-        </Button>
-        )}
-      </DialogTrigger>
-      <DialogContent className="max-w-sm">
-        <DialogHeader className="text-left">
-          <DialogTitle>Eliminar gasto</DialogTitle>
-          <DialogDescription>
-            ¿Eliminar el gasto
-            {description ? ` "${description}"` : ""}? Esta accion no se puede
-            deshacer.
-          </DialogDescription>
-        </DialogHeader>
-        {error && (
-          <p className="text-destructive text-sm">
-            {error}
-          </p>
-        )}
-        <div className="mt-4 flex justify-end gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setOpen(false)}
-            disabled={deleting}
-          >
-            Cancelar
-          </Button>
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={handleConfirmDelete}
-            disabled={deleting}
-          >
-            {deleting ? "Eliminando..." : "Eliminar"}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <>
+      {opener}
+      <ActionSheet
+        open={open}
+        message={
+          description
+            ? `¿Eliminar "${description}"? Esta acción no se puede deshacer.`
+            : "¿Eliminar este gasto? Esta acción no se puede deshacer."
+        }
+        actions={[{ label: deleting ? "Eliminando..." : "Eliminar", destructive: true, onSelect: handleConfirmDelete }]}
+        onCancel={() => {
+          if (!deleting) setOpen(false);
+        }}
+      />
+    </>
   );
 }

@@ -1,77 +1,101 @@
 "use client";
 
 import { useState } from "react";
-import { PlusIcon, ChevronRightIcon, Loader2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { PlusIcon } from "lucide-react";
+import { EbSheet } from "@/components/ui/eb/sheet";
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-  SheetDescription,
-} from "@/components/ui/sheet";
-import { useIsMobile } from "@/hooks/use-media-query";
+  AmountHero,
+  FormSection,
+  GroupBox,
+  TextRow,
+  centsToAmountInput,
+  parseAmount,
+} from "@/components/ui/eb/form-kit";
+import { showToast } from "@/components/ui/eb/toast";
 
-function parseAmount(value: string): number {
-  return parseFloat(value.replace(/,/g, ".")) || 0;
-}
-
-type AddFixedExpenseModalProps = {
-  onSuccess: () => void;
+type FixedExpenseDraft = {
+  id: number;
+  name: string;
+  amount: number;
+  dayOfMonth: number | null;
+  category: string | null;
 };
 
-function ModalContent({
-  onSuccess,
-  onClose,
-}: {
-  onSuccess: () => void;
-  onClose: () => void;
-}) {
-  const [amount, setAmount] = useState("");
-  const [name, setName] = useState("");
-  const [dayOfMonth, setDayOfMonth] = useState("");
-  const [category, setCategory] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
+type Draft = { amount: string; name: string; day: string; category: string };
 
-  async function handleSubmit() {
-    const parsed = parseAmount(amount);
-    if (isNaN(parsed) || parsed <= 0) {
-      setError("Ingresa un monto válido.");
-      return;
-    }
-    if (!name.trim()) {
-      setError("Ingresa un nombre.");
-      return;
-    }
-    setError("");
+function draftFrom(item?: FixedExpenseDraft | null): Draft {
+  return {
+    amount: item ? centsToAmountInput(item.amount) : "",
+    name: item?.name ?? "",
+    day: item?.dayOfMonth ? String(item.dayOfMonth) : "",
+    category: item?.category ?? "",
+  };
+}
+
+export function FixedExpenseSheet({
+  open,
+  onClose,
+  item,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  item?: FixedExpenseDraft | null;
+  onSaved: (updated?: FixedExpenseDraft) => void;
+}) {
+  const isEditing = !!item;
+  const [initial] = useState(() => draftFrom(item));
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const cents = parseAmount(draft.amount);
+  const dayNumber = draft.day.trim() ? Number(draft.day) : null;
+  const dayValid = dayNumber === null || (Number.isInteger(dayNumber) && dayNumber >= 1 && dayNumber <= 31);
+  const valid = draft.name.trim() !== "" && cents !== null && cents > 0 && dayValid;
+  const dirty =
+    draft.amount !== initial.amount ||
+    draft.name !== initial.name ||
+    draft.day !== initial.day ||
+    draft.category !== initial.category;
+
+  function update(patch: Partial<Draft>) {
+    setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  async function save() {
+    if (!valid || cents === null) return;
     setSaving(true);
+    setError(null);
+    const payload = {
+      name: draft.name.trim(),
+      amount: cents / 100,
+      dayOfMonth: dayNumber,
+      category: draft.category.trim() || null,
+    };
     try {
-      const res = await fetch("/api/fixed-expenses", {
-        method: "POST",
+      const res = await fetch(isEditing ? `/api/fixed-expenses/${item.id}` : "/api/fixed-expenses", {
+        method: isEditing ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: name.trim(),
-          amount: parsed,
-          dayOfMonth: dayOfMonth ? Number(dayOfMonth) : null,
-          category: category.trim() || null,
-        }),
+        body: JSON.stringify(payload),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (!res.ok) {
-        setError(data.error || "Error al guardar");
+        setError(data?.error || "Error al guardar");
         return;
       }
-      onSuccess();
+      showToast({ message: isEditing ? "Gasto fijo actualizado" : "Gasto fijo agregado" });
+      onSaved(
+        isEditing
+          ? {
+              ...item,
+              name: payload.name,
+              amount: cents,
+              dayOfMonth: payload.dayOfMonth,
+              category: payload.category,
+            }
+          : undefined
+      );
       onClose();
     } finally {
       setSaving(false);
@@ -79,134 +103,76 @@ function ModalContent({
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Monto grande */}
-      <div className="flex flex-col items-center gap-1">
-        <span className="text-muted-foreground text-sm">Monto mensual</span>
-        <div className="flex items-baseline justify-center gap-0.5">
-          <span className="text-5xl font-bold tracking-tight sm:text-6xl">$</span>
-          <input
-            type="text"
-            inputMode="decimal"
-            value={amount}
-            onChange={(e) => {
-              const v = e.target.value.replace(/[^0-9.,]/g, "").replace(/,/g, ".");
-              if (v === "" || /^\d*\.?\d{0,2}$/.test(v)) setAmount(v);
-            }}
-            placeholder="0"
-            autoFocus
-            aria-label="Monto"
-            className="w-full min-w-[80px] max-w-[240px] border-0 bg-transparent p-0 text-5xl font-bold tracking-tight tabular-nums outline-none placeholder:text-muted-foreground/60 focus:ring-0 sm:text-6xl"
+    <EbSheet
+      open={open}
+      onClose={onClose}
+      title={isEditing ? "Editar gasto fijo" : "Nuevo gasto fijo"}
+      dirty={dirty}
+      action={{
+        label: saving ? "Guardando..." : isEditing ? "Guardar" : "Agregar",
+        onClick: save,
+        disabled: !valid || saving,
+      }}
+    >
+      <AmountHero
+        label="Monto mensual"
+        value={draft.amount}
+        onChange={(amount) => update({ amount })}
+        tint="red"
+        autoFocus={!isEditing}
+        footer="Se repite cada mes"
+      />
+
+      <FormSection variant="mobile">
+        <GroupBox variant="mobile">
+          <TextRow
+            label="Nombre"
+            value={draft.name}
+            placeholder="Ej: Renta, Gym"
+            onChange={(name) => update({ name })}
           />
-        </div>
-      </div>
-
-      {/* Presets */}
-      <div className="flex justify-center gap-2">
-        {[100, 500, 1000, 5000].map((preset) => (
-          <button
-            key={preset}
-            type="button"
-            onClick={() => setAmount((prev) => String(parseAmount(prev) + preset))}
-            className="bg-muted hover:bg-muted/80 rounded-full px-4 py-2 text-sm font-medium transition-colors"
-          >
-            ${preset >= 1000 ? `${preset / 1000}k` : preset}
-          </button>
-        ))}
-      </div>
-
-      {/* Nombre */}
-      <div className="rounded-xl border border-border/50 bg-muted/30 px-4 py-3.5">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Nombre (ej: Escuela, Renta, Gym…)"
-          className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-        />
-      </div>
-
-      {/* Día y categoría en una fila */}
-      <div className="grid grid-cols-2 gap-3">
-        <div className="rounded-xl border border-border/50 bg-muted/30 px-4 py-3.5">
-          <p className="text-muted-foreground mb-1 text-xs">Día de pago (opcional)</p>
-          <input
-            type="number"
-            min="1"
-            max="31"
-            value={dayOfMonth}
-            onChange={(e) => setDayOfMonth(e.target.value)}
+          <TextRow
+            label="Día de pago"
+            value={draft.day}
             placeholder="1 – 31"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            onChange={(day) => update({ day: day.replace(/\D/g, "").slice(0, 2) })}
           />
-        </div>
-        <div className="rounded-xl border border-border/50 bg-muted/30 px-4 py-3.5">
-          <p className="text-muted-foreground mb-1 text-xs">Etiqueta (opcional)</p>
-          <input
-            type="text"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            placeholder="Educación…"
-            className="w-full bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          <TextRow
+            label="Etiqueta"
+            value={draft.category}
+            placeholder="Opcional"
+            onChange={(category) => update({ category })}
           />
-        </div>
-      </div>
+        </GroupBox>
+      </FormSection>
 
-      {error && <p className="text-destructive text-center text-sm">{error}</p>}
-
-      <Button
-        onClick={handleSubmit}
-        className="h-12 gap-2 rounded-xl"
-        disabled={saving || !amount || parseAmount(amount) <= 0}
-      >
-        {saving && <Loader2 className="size-4 animate-spin" />}
-        <span>{saving ? "Guardando..." : "Agregar gasto fijo"}</span>
-        {!saving && <ChevronRightIcon className="size-4" />}
-      </Button>
-    </div>
+      {error && <p className="text-eb-red px-4 text-center text-[14px]">{error}</p>}
+      {!dayValid && <p className="text-eb-red px-4 text-center text-[14px]">El día tiene que estar entre 1 y 31.</p>}
+    </EbSheet>
   );
 }
 
-export function AddFixedExpenseModal({ onSuccess }: AddFixedExpenseModalProps) {
-  const isMobile = useIsMobile();
+export function AddFixedExpenseModal({ onSuccess }: { onSuccess: () => void }) {
   const [open, setOpen] = useState(false);
 
-  const trigger = (
-    <button
-      type="button"
-      className="eb-btn-primary flex h-10 items-center gap-2 rounded-[20px] px-[18px] text-[14px]"
-    >
-      <PlusIcon size={16} strokeWidth={2.4} aria-hidden="true" />
-      Agregar
-    </button>
-  );
-
-  return isMobile ? (
-    <Sheet open={open} onOpenChange={setOpen}>
-      <SheetTrigger asChild>{trigger}</SheetTrigger>
-      <SheetContent side="bottom" className="max-h-[90dvh] min-h-[65vh] overflow-y-auto">
-        <SheetHeader className="sr-only">
-          <SheetTitle>Nuevo gasto fijo</SheetTitle>
-          <SheetDescription>Agregar un gasto fijo recurrente</SheetDescription>
-        </SheetHeader>
-        <div className="px-4 pb-6 pt-4">
-          <ModalContent onSuccess={onSuccess} onClose={() => setOpen(false)} />
-        </div>
-      </SheetContent>
-    </Sheet>
-  ) : (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="sr-only">Nuevo gasto fijo</DialogTitle>
-          <DialogDescription className="sr-only">
-            Agregar un gasto fijo recurrente
-          </DialogDescription>
-        </DialogHeader>
-        <ModalContent onSuccess={onSuccess} onClose={() => setOpen(false)} />
-      </DialogContent>
-    </Dialog>
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="eb-btn-primary flex h-10 cursor-pointer items-center gap-2 rounded-[20px] px-[18px] text-[14px] active:opacity-80"
+      >
+        <PlusIcon size={16} strokeWidth={2.4} aria-hidden="true" />
+        Agregar
+      </button>
+      {open && (
+        <FixedExpenseSheet
+          key="new"
+          open
+          onClose={() => setOpen(false)}
+          onSaved={() => onSuccess()}
+        />
+      )}
+    </>
   );
 }

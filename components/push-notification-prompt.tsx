@@ -2,15 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { BellIcon } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { EbSheet } from "@/components/ui/eb/sheet";
 import {
   isIosDevice,
   isStandalonePwa,
@@ -113,34 +105,38 @@ export function PushNotificationPrompt() {
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogContent className="max-w-sm">
-        <DialogHeader className="text-left">
-          <DialogTitle className="flex items-center gap-2">
-            <BellIcon className="size-5" />
-            Activar notificaciones
-          </DialogTitle>
-          <DialogDescription>
-            La app ya esta en tu telefono. Activa los avisos para el resumen
-            diario de gastos y otros recordatorios. En iPhone solo funciona
-            desde el icono de inicio.
-          </DialogDescription>
-        </DialogHeader>
-        {error && <p className="text-destructive text-sm">{error}</p>}
-        <DialogFooter>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={handleDismiss}
-            disabled={busy}
-          >
-            Ahora no
-          </Button>
-          <Button type="button" onClick={handleEnable} disabled={busy}>
-            {busy ? "Activando..." : "Activar"}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+    <EbSheet
+      open={open}
+      onClose={() => setOpen(false)}
+      title="Activar notificaciones"
+      action={{
+        label: busy ? "Activando..." : "Activar",
+        onClick: handleEnable,
+        disabled: busy,
+      }}
+    >
+      <div className="flex flex-col items-center gap-3 px-2 pt-2 text-center">
+        <span
+          aria-hidden="true"
+          className="text-eb-link flex size-12 items-center justify-center rounded-full"
+          style={{ background: "rgba(94,107,255,0.16)" }}
+        >
+          <BellIcon size={22} strokeWidth={2} />
+        </span>
+        <p className="text-eb-text-secondary text-[15px] leading-snug">
+          La app ya está en tu teléfono. Activa los avisos para el resumen diario de gastos y otros
+          recordatorios. En iPhone solo funciona desde el icono de inicio.
+        </p>
+      </div>
+      {error && <p className="text-eb-red px-4 text-center text-[14px]">{error}</p>}
+      <button
+        type="button"
+        onClick={handleDismiss}
+        disabled={busy}
+        className="text-eb-text-tertiary min-h-11 text-[15px] disabled:opacity-40"
+      >
+        Ahora no
+      </button>
+    </EbSheet>
   );
 }

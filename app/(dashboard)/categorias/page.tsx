@@ -2,32 +2,10 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import {
-  PlusIcon,
-  TrashIcon,
-  TagIcon,
-  Loader2,
-  ChevronRightIcon,
-} from "lucide-react";
-import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-  DialogDescription,
-} from "@/components/ui/dialog";
-import {
-  Sheet,
-  SheetContent,
-  SheetHeader,
-  SheetTitle,
-  SheetTrigger,
-  SheetDescription,
-} from "@/components/ui/sheet";
-import { Badge } from "@/components/ui/badge";
-import { useIsMobile } from "@/hooks/use-media-query";
+import { PlusIcon, TrashIcon, TagIcon } from "lucide-react";
+import { EbSheet } from "@/components/ui/eb/sheet";
+import { FormSection, GroupBox, TextRow } from "@/components/ui/eb/form-kit";
+import { showToast } from "@/components/ui/eb/toast";
 import { cn } from "@/lib/utils";
 import { EbCard } from "@/components/ui/eb/card";
 
@@ -44,7 +22,6 @@ const COLORS = [
 ];
 
 function AddCategoryModal({ onSuccess }: { onSuccess: () => void }) {
-  const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [color, setColor] = useState<string | null>(null);
@@ -58,7 +35,10 @@ function AddCategoryModal({ onSuccess }: { onSuccess: () => void }) {
   }
 
   async function handleSubmit() {
-    if (!name.trim()) { setError("Ingresa un nombre."); return; }
+    if (!name.trim()) {
+      setError("Ingresa un nombre.");
+      return;
+    }
     setError("");
     setSaving(true);
     try {
@@ -68,7 +48,11 @@ function AddCategoryModal({ onSuccess }: { onSuccess: () => void }) {
         body: JSON.stringify({ name: name.trim(), color }),
       });
       const data = await res.json();
-      if (!res.ok) { setError(data.error || "Error al guardar"); return; }
+      if (!res.ok) {
+        setError(data.error || "Error al guardar");
+        return;
+      }
+      showToast({ message: "Categoría agregada" });
       onSuccess();
       setOpen(false);
       reset();
@@ -77,107 +61,56 @@ function AddCategoryModal({ onSuccess }: { onSuccess: () => void }) {
     }
   }
 
-  const content = (
-    <div className="flex flex-col gap-6">
-      {/* Nombre grande */}
-      <div className="flex flex-col items-center gap-1">
-        <span className="text-muted-foreground text-sm">Nombre</span>
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Ej: Restaurantes"
-          autoFocus
-          onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-          className="w-full max-w-xs border-0 bg-transparent p-0 text-center text-3xl font-bold tracking-tight outline-none placeholder:text-muted-foreground/50 focus:ring-0"
-        />
-      </div>
-
-      {/* Paleta de color */}
-      <div className="flex flex-col items-center gap-3">
-        <span className="text-muted-foreground text-xs font-medium">Color (opcional)</span>
-        <div className="flex flex-wrap justify-center gap-2">
-          {COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              onClick={() => setColor(color === c ? null : c)}
-              className={cn(
-                "size-8 rounded-full transition-transform",
-                color === c ? "ring-2 ring-offset-2 ring-offset-background scale-110" : "hover:scale-105"
-              )}
-              style={{ backgroundColor: c, ...(color === c ? { ringColor: c } : {}) }}
-            />
-          ))}
-        </div>
-        {color && (
-          <button
-            type="button"
-            onClick={() => setColor(null)}
-            className="text-muted-foreground text-xs underline"
-          >
-            Quitar color
-          </button>
-        )}
-      </div>
-
-      {/* Preview */}
-      <div className="flex justify-center">
-        <Badge
-          style={color ? { backgroundColor: `${color}20`, color, borderColor: `${color}40` } : {}}
-          variant="secondary"
-          className="gap-1.5 px-3 py-1 text-sm"
-        >
-          <TagIcon className="size-3.5" />
-          {name || "Vista previa"}
-        </Badge>
-      </div>
-
-      {error && <p className="text-destructive text-center text-sm">{error}</p>}
-
-      <Button
-        onClick={handleSubmit}
-        className="h-12 gap-2 rounded-xl"
-        disabled={saving || !name.trim()}
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="eb-btn-primary flex h-10 cursor-pointer items-center gap-2 rounded-[20px] px-[18px] text-[14px] active:opacity-80"
       >
-        {saving ? <Loader2 className="size-4 animate-spin" /> : <ChevronRightIcon className="size-4" />}
-        {saving ? "Guardando..." : "Agregar categoría"}
-      </Button>
-    </div>
-  );
-
-  const trigger = (
-    <button
-      type="button"
-      className="eb-btn-primary flex h-10 items-center gap-2 rounded-[20px] px-[18px] text-[14px]"
-    >
-      <PlusIcon size={16} strokeWidth={2.4} aria-hidden="true" />
-      Agregar
-    </button>
-  );
-
-  return isMobile ? (
-    <Sheet open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
-      <SheetTrigger asChild>{trigger}</SheetTrigger>
-      <SheetContent side="bottom" className="max-h-[90dvh] min-h-[60vh] overflow-y-auto">
-        <SheetHeader className="sr-only">
-          <SheetTitle>Nueva categoría</SheetTitle>
-          <SheetDescription>Agregar una categoría</SheetDescription>
-        </SheetHeader>
-        <div className="px-4 pb-6 pt-4">{content}</div>
-      </SheetContent>
-    </Sheet>
-  ) : (
-    <Dialog open={open} onOpenChange={(v) => { setOpen(v); if (!v) reset(); }}>
-      <DialogTrigger asChild>{trigger}</DialogTrigger>
-      <DialogContent className="sm:max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="sr-only">Nueva categoría</DialogTitle>
-          <DialogDescription className="sr-only">Agregar una categoría</DialogDescription>
-        </DialogHeader>
-        {content}
-      </DialogContent>
-    </Dialog>
+        <PlusIcon size={16} strokeWidth={2.4} aria-hidden="true" />
+        Agregar
+      </button>
+      <EbSheet
+        open={open}
+        onClose={() => {
+          setOpen(false);
+          reset();
+        }}
+        title="Nueva categoría"
+        dirty={name.trim() !== "" || color !== null}
+        action={{
+          label: saving ? "Guardando..." : "Agregar",
+          onClick: handleSubmit,
+          disabled: saving || !name.trim(),
+        }}
+      >
+        <FormSection variant="mobile">
+          <GroupBox variant="mobile">
+            <TextRow label="Nombre" value={name} placeholder="Ej: Restaurantes" onChange={setName} />
+          </GroupBox>
+        </FormSection>
+        <FormSection variant="mobile" title="Color" footer="Opcional. Si no eliges uno, se usa el gris.">
+          <div className="flex flex-wrap gap-2 px-1">
+            {COLORS.map((swatch) => (
+              <button
+                key={swatch}
+                type="button"
+                aria-label={`Color ${swatch}`}
+                aria-pressed={color === swatch}
+                onClick={() => setColor(color === swatch ? null : swatch)}
+                className={cn(
+                  "size-8 cursor-pointer rounded-full active:scale-95",
+                  color === swatch && "ring-2 ring-white ring-offset-2 ring-offset-transparent"
+                )}
+                style={{ backgroundColor: swatch }}
+              />
+            ))}
+          </div>
+        </FormSection>
+        {error && <p className="text-eb-red px-4 text-center text-[14px]">{error}</p>}
+      </EbSheet>
+    </>
   );
 }
 

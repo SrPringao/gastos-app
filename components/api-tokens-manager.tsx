@@ -3,8 +3,6 @@
 import { useState } from "react";
 import { CheckIcon, CopyIcon, KeyRoundIcon, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -13,21 +11,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { EbSheet } from "@/components/ui/eb/sheet";
+import { FormSection, GroupBox, TextRow } from "@/components/ui/eb/form-kit";
 
 type ApiTokenRow = {
   id: number;
@@ -180,108 +165,76 @@ export function ApiTokensManager({
               {clearingRevoked ? "Limpiando..." : "Limpiar revocados"}
             </Button>
           )}
-          <Dialog open={createOpen} onOpenChange={handleCloseCreate}>
-            <DialogTrigger asChild>
-              <Button type="button" size="sm">
-                Nuevo token
-              </Button>
-            </DialogTrigger>
-          <DialogContent className="max-w-sm">
+          <Button type="button" size="sm" onClick={() => setCreateOpen(true)}>
+            Nuevo token
+          </Button>
+          <EbSheet
+            open={createOpen}
+            onClose={() => handleCloseCreate(false)}
+            title={newToken ? "Token creado" : "Crear token"}
+            dirty={!newToken && name.trim() !== ""}
+            action={
+              newToken
+                ? { label: "Listo", onClick: () => handleCloseCreate(false) }
+                : {
+                    label: creating ? "Creando..." : "Crear",
+                    onClick: handleCreate,
+                    disabled: creating,
+                  }
+            }
+          >
             {!newToken ? (
               <>
-                <DialogHeader className="text-left">
-                  <DialogTitle>Crear token</DialogTitle>
-                  <DialogDescription>
-                    El token solo se muestra una vez. Guardalo en un lugar
-                    seguro.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="token-name">Nombre (opcional)</Label>
-                    <Input
-                      id="token-name"
-                      placeholder="Ej. iPhone de Franco"
+                <p className="text-eb-text-tertiary px-1 text-[13px]">
+                  El token solo se muestra una vez. Guárdalo en un lugar seguro.
+                </p>
+                <FormSection variant="mobile">
+                  <GroupBox variant="mobile">
+                    <TextRow
+                      label="Nombre"
                       value={name}
-                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Ej. iPhone"
+                      onChange={setName}
                     />
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label>Expira en</Label>
-                    <Select
-                      value={expiresIn}
-                      onValueChange={(v) => setExpiresIn(v as ExpiresIn)}
-                    >
-                      <SelectTrigger className="w-full">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
+                    <label className="flex min-h-12 items-center justify-between gap-3 px-4">
+                      <span className="text-[16px]">Expira en</span>
+                      <select
+                        aria-label="Expira en"
+                        value={expiresIn}
+                        onChange={(event) => setExpiresIn(event.target.value as ExpiresIn)}
+                        className="text-eb-text-secondary bg-transparent text-right text-[16px] outline-none"
+                      >
                         {EXPIRES_OPTIONS.map((opt) => (
-                          <SelectItem key={opt.value} value={opt.value}>
+                          <option key={opt.value} value={opt.value}>
                             {opt.label}
-                          </SelectItem>
+                          </option>
                         ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  {error && (
-                    <p className="text-destructive text-sm">{error}</p>
-                  )}
-                </div>
-                <div className="mt-4 flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setCreateOpen(false)}
-                    disabled={creating}
-                  >
-                    Cancelar
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={handleCreate}
-                    disabled={creating}
-                  >
-                    {creating ? "Creando..." : "Crear token"}
-                  </Button>
-                </div>
+                      </select>
+                    </label>
+                  </GroupBox>
+                </FormSection>
+                {error && <p className="text-eb-red px-4 text-[14px]">{error}</p>}
               </>
             ) : (
               <>
-                <DialogHeader className="text-left">
-                  <DialogTitle>Token creado</DialogTitle>
-                  <DialogDescription>
-                    Copialo ahora, no podras volver a verlo.
-                  </DialogDescription>
-                </DialogHeader>
-                <div className="bg-muted flex items-center gap-2 rounded-md border p-3">
-                  <code className="flex-1 overflow-x-auto text-xs break-all">
-                    {newToken}
-                  </code>
-                  <Button
+                <p className="text-eb-text-tertiary px-1 text-[13px]">Cópialo ahora. No podrás volver a verlo.</p>
+                <div
+                  className="flex items-center gap-2 rounded-[14px] px-3 py-3"
+                  style={{ background: "var(--eb-group-solid)" }}
+                >
+                  <code className="text-eb-text flex-1 overflow-x-auto text-[13px] break-all">{newToken}</code>
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="shrink-0"
                     onClick={handleCopy}
                     aria-label="Copiar token"
+                    className="text-eb-link flex size-9 flex-none cursor-pointer items-center justify-center"
                   >
-                    {copied ? (
-                      <CheckIcon className="size-4 text-emerald-500" />
-                    ) : (
-                      <CopyIcon className="size-4" />
-                    )}
-                  </Button>
-                </div>
-                <div className="mt-4 flex justify-end">
-                  <Button type="button" onClick={() => setCreateOpen(false)}>
-                    Listo
-                  </Button>
+                    {copied ? <CheckIcon className="size-4" /> : <CopyIcon className="size-4" />}
+                  </button>
                 </div>
               </>
             )}
-          </DialogContent>
-          </Dialog>
+          </EbSheet>
         </div>
       </CardHeader>
       <CardContent>
