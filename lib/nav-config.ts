@@ -14,6 +14,7 @@ import {
   CalendarRangeIcon,
   PlaneIcon,
   UsersIcon,
+  InboxIcon,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -70,6 +71,7 @@ const allNavGroups: NavGroup[] = [
     items: [
       { href: "/", label: "Dashboard", mobileLabel: "Inicio", icon: LayoutDashboardIcon },
       { href: "/gastos", label: "Gastos", icon: ReceiptIcon },
+      { href: "/por-revisar", label: "Por revisar", mobileLabel: "Revisar", icon: InboxIcon },
     ],
   },
   {

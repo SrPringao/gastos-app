@@ -228,6 +228,9 @@ export async function updateExpense(
     .update(expenses)
     .set({
       ...(amount !== undefined && { amount: Math.round(amount * 100) }),
+      ...(amount !== undefined &&
+        Math.round(amount * 100) !== existing.amount &&
+        existing.originalAmount === null && { originalAmount: existing.amount }),
       ...(accountId !== undefined && { accountId }),
       ...(categoryId !== undefined && { categoryId: categoryId ?? null }),
       ...(date !== undefined && { date: new Date(date) }),

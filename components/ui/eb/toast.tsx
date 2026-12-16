@@ -3,7 +3,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 type ToastAction = { label: string; onClick: () => void };
-type Toast = { id: number; message: string; action?: ToastAction; duration: number };
+type Toast = { id: number; message: string; action?: ToastAction; duration: number; raised?: boolean };
 
 // Store minimo en modulo: el toast sobrevive a router.refresh() y a que el
 // componente que lo disparo cambie de estado.
@@ -15,7 +15,13 @@ function emit() {
   listeners.forEach((listener) => listener());
 }
 
-export function showToast(input: { message: string; action?: ToastAction; duration?: number }) {
+export function showToast(input: {
+  message: string;
+  action?: ToastAction;
+  duration?: number;
+  /** Sube el aviso para no tapar una barra de acciones fija abajo */
+  raised?: boolean;
+}) {
   current = { id: nextId++, duration: 5000, ...input };
   emit();
 }
@@ -48,6 +54,7 @@ export function Toaster() {
     <div
       // En movil queda arriba de la tab bar; en escritorio, abajo
       className="pointer-events-none fixed inset-x-0 bottom-[calc(max(84px,50px+env(safe-area-inset-bottom))+16px)] z-[60] flex justify-center px-4 md:bottom-6 md:pl-[17rem]"
+      style={toast.raised ? { transform: "translateY(-62px)" } : undefined}
     >
       <div
         key={toast.id}

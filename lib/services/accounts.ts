@@ -2,6 +2,17 @@ import { db } from "@/lib/db";
 import { accounts } from "@/lib/db/schema";
 import { and, eq, isNull, sql } from "drizzle-orm";
 
+/** Solo terminaciones de 4 digitos, sin repetir; null si el formato es invalido */
+function parseCardEndings(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  if (!value.every((v) => typeof v === "string" && /^\d{4}$/.test(v))) return null;
+  return [...new Set(value as string[])];
+}
+
+function cleanBankName(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value.trim().slice(0, 60) : null;
+}
+
 const UNASSIGNED_ACCOUNT_NAME = "Sin asignar";
 
 /**
@@ -75,6 +86,8 @@ export type CreateAccountInput = {
   cutoffDay?: number | null;
   paymentDay?: number | null;
   creditLimit?: string | null;
+  bankName?: string | null;
+  cardEndings?: string[];
 };
 
 export type UpdateAccountInput = {
@@ -89,6 +102,8 @@ export type UpdateAccountInput = {
   /** YYYY-MM-DD de la fecha de pago ya cubierta; null la desmarca */
   paidDueDate?: string | null;
   creditLimit?: string | null;
+  bankName?: string | null;
+  cardEndings?: string[];
 };
 
 function isValidDay(day: number) {
@@ -113,10 +128,17 @@ export async function createAccount(
     return { error: "Dia de pago invalido" };
   }
 
+  const cardEndings = parseCardEndings(input.cardEndings ?? []);
+  if (!cardEndings) {
+    return { error: "Las terminaciones deben tener 4 digitos" };
+  }
+
   const [created] = await db
     .insert(accounts)
     .values({
       userId,
+      bankName: type === "cash" ? null : cleanBankName(input.bankName),
+      cardEndings: type === "cash" ? [] : cardEndings,
       name: name.trim(),
       type,
       color: color ?? null,
@@ -160,9 +182,17 @@ export async function updateAccount(
     return { error: "Tipo invalido" };
   }
 
+  const cardEndings =
+    input.cardEndings === undefined ? undefined : parseCardEndings(input.cardEndings);
+  if (cardEndings === null) {
+    return { error: "Las terminaciones deben tener 4 digitos" };
+  }
+
   await db
     .update(accounts)
     .set({
+      ...(input.bankName !== undefined && { bankName: cleanBankName(input.bankName) }),
+      ...(cardEndings !== undefined && { cardEndings }),
       ...(name !== undefined && { name: name.trim() }),
       ...(type !== undefined && { type }),
       ...(color !== undefined && { color }),
@@ -178,6 +208,7 @@ export async function updateAccount(
       }),
       // Al dejar de ser credito, el dia de pago ya no aplica
       ...(type !== undefined && type !== "credit" && { paymentDay: null, paidDueDate: null }),
+      ...(type === "cash" && { bankName: null, cardEndings: [] }),
       ...(archived !== undefined && { archivedAt: archived ? new Date() : null }),
       ...(creditLimit !== undefined && {
         creditLimit:

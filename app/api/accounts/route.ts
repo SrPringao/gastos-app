@@ -35,6 +35,8 @@ export async function POST(request: NextRequest) {
       cutoffDay: body.cutoffDay ?? null,
       paymentDay: body.paymentDay ?? null,
       creditLimit: body.creditLimit ?? null,
+      bankName: body.bankName ?? null,
+      cardEndings: body.cardEndings ?? [],
     });
 
     if ("error" in result) {

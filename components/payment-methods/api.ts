@@ -14,7 +14,7 @@ async function send<T = unknown>(url: string, init: RequestInit): Promise<Result
 
 export function updateMethod(
   id: number,
-  patch: Partial<{ name: string; type: string; color: string | null; paymentDay: number | null; archived: boolean }>
+  patch: Partial<{ name: string; type: string; color: string | null; paymentDay: number | null; archived: boolean; bankName: string | null; cardEndings: string[] }>
 ) {
   return send(`/api/accounts/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
 }
@@ -24,6 +24,8 @@ export function createMethod(input: {
   type: string;
   color: string | null;
   paymentDay: number | null;
+  bankName: string | null;
+  cardEndings: string[];
   /** Centavos; si viene, se crea su saldo ligado en Patrimonio en la misma accion */
   patrimonioAmount?: number;
 }) {

@@ -60,6 +60,8 @@ export async function PATCH(
       paymentDay: body.paymentDay,
       paidDueDate: body.paidDueDate,
       creditLimit: body.creditLimit,
+      bankName: body.bankName,
+      cardEndings: body.cardEndings,
       archived: typeof body.archived === "boolean" ? body.archived : undefined,
     });
 

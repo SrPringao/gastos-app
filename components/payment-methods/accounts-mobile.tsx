@@ -10,7 +10,7 @@ import { MobileHeader, HeaderIconButton } from "@/components/mobile-header";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { showToast } from "@/components/ui/eb/toast";
 import { CardChip, PreviewCard, SHORTCUT_GRADIENT, ShortcutBadge, TYPE_LABELS, cardSurface } from "./method-cards";
-import { ApplePaySection, FormSection, GeneralSection, cardMeta, type WalletOwner } from "./method-form";
+import { ApplePaySection, BankCardSection, FormSection, GeneralSection, cardMeta, type WalletOwner } from "./method-form";
 import { PatrimonioBalanceQuickAdd } from "./patrimonio-balance-quick-add";
 import { restoreMethod, useMethodDraft, useWalletActions } from "./method-detail-panel";
 import { updateMethod } from "./api";
@@ -195,6 +195,8 @@ function DetailSheetBody({
         </FormSection>
 
         <GeneralSection draft={draft} onChange={update} variant="mobile" />
+
+        <BankCardSection draft={draft} onChange={update} variant="mobile" />
 
         <ApplePaySection
           key={item.id}

@@ -27,6 +27,9 @@ export type PaymentMethodCatalogItem = {
   chip: "gold" | "silver";
   /** Solo credito */
   paymentDay: number | null;
+  /** Para reconocer la tarjeta en las notificaciones del banco */
+  bankName: string | null;
+  cardEndings: string[];
   /** Conteo de gastos del mes con este metodo (no es un monto) */
   usesThisMonth: number;
   /** Conteo total de gastos (para la confirmacion de archivar) */
@@ -110,6 +113,8 @@ export async function getPaymentMethodsCatalog(
       colorTo: tone.dark,
       chip: chipForColor(account.color),
       paymentDay: account.type === "credit" ? account.paymentDay : null,
+      bankName: account.bankName,
+      cardEndings: account.cardEndings,
       usesThisMonth: monthCount.get(account.id) ?? 0,
       usesTotal: totalCount.get(account.id) ?? 0,
       walletNames,

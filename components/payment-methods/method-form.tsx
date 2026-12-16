@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronsUpDownIcon, CreditCardIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { ChevronsUpDownIcon, CreditCardIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { EbSheet } from "@/components/ui/eb/sheet";
 import { PAYMENT_METHOD_PALETTE, paletteEntry } from "@/lib/account-colors";
@@ -16,6 +16,8 @@ export type MethodDraft = {
   type: PaymentMethodType;
   color: string | null;
   paymentDay: number | null;
+  bankName: string;
+  cardEndings: string[];
 };
 
 /** Borrador del flujo "Nuevo metodo": el tipo puede no estar elegido aun */
@@ -459,6 +461,89 @@ export function CreditSection({
     <FormSection title="Tarjeta de crédito" variant={variant}>
       <GroupBox variant={variant}>
         <PaymentDayRow value={draft.paymentDay} onChange={(paymentDay) => onChange({ paymentDay })} variant={variant} />
+      </GroupBox>
+    </FormSection>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Notificaciones del banco: banco y ultimos 4 digitos
+// ---------------------------------------------------------------------------
+
+export function BankCardSection({
+  draft,
+  onChange,
+  variant,
+}: {
+  draft: MethodDraft | NewMethodDraft;
+  onChange: (next: Partial<MethodDraft>) => void;
+  variant: Variant;
+}) {
+  const [digits, setDigits] = useState("");
+  if (draft.type === "cash") return null;
+  const label = variant === "mobile" ? "text-[16px]" : "text-[15px]";
+
+  // Al cuarto digito se agrega sola, sin boton
+  function type(value: string) {
+    const clean = value.replace(/\D/g, "").slice(0, 4);
+    if (clean.length < 4) {
+      setDigits(clean);
+      return;
+    }
+    setDigits("");
+    if (!draft.cardEndings.includes(clean)) onChange({ cardEndings: [...draft.cardEndings, clean] });
+  }
+
+  return (
+    <FormSection
+      title="Notificaciones del banco"
+      variant={variant}
+      footer="Con esto sabemos a qué tarjeta va cada cargo. Agrega los últimos 4 dígitos de la física y de la digital: suelen ser distintos."
+    >
+      <GroupBox variant={variant}>
+        <Row variant={variant}>
+          <span className={label}>Banco</span>
+          <input
+            aria-label="Banco"
+            value={draft.bankName}
+            maxLength={60}
+            placeholder="Ej: BBVA"
+            onChange={(e) => onChange({ bankName: e.target.value })}
+            className={cn(
+              "text-eb-text-secondary placeholder:text-eb-text-tertiary focus:text-eb-text min-w-0 flex-1 border-0 bg-transparent text-right outline-none",
+              label
+            )}
+          />
+        </Row>
+        <Row variant={variant} className="py-2">
+          <span className={cn("flex-none", label)}>Últimos 4</span>
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
+            {draft.cardEndings.map((ending) => (
+              <button
+                key={ending}
+                type="button"
+                aria-label={`Quitar terminación ${ending}`}
+                onClick={() => onChange({ cardEndings: draft.cardEndings.filter((e) => e !== ending) })}
+                className="text-eb-text flex h-8 items-center gap-1.5 rounded-[9px] bg-[var(--eb-glass-strong)] px-2.5 text-[14px] tabular-nums"
+              >
+                {ending}
+                <XIcon size={12} strokeWidth={2.6} className="text-eb-text-tertiary" aria-hidden="true" />
+              </button>
+            ))}
+            <input
+              aria-label="Agregar últimos 4 dígitos"
+              inputMode="numeric"
+              autoComplete="off"
+              value={digits}
+              placeholder={draft.cardEndings.length > 0 ? "Otra" : "0000"}
+              onChange={(e) => type(e.target.value)}
+              className={cn(
+                "text-eb-text placeholder:text-eb-text-tertiary h-8 w-14 border-0 bg-transparent text-right tabular-nums outline-none",
+                label
+              )}
+            />
+          </div>
+        </Row>
       </GroupBox>
     </FormSection>
   );

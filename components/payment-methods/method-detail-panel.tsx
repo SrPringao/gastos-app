@@ -9,6 +9,7 @@ import { PatrimonioBalanceQuickAdd } from "./patrimonio-balance-quick-add";
 import { PreviewCard, TYPE_LABELS } from "./method-cards";
 import {
   ApplePaySection,
+  BankCardSection,
   CreditSection,
   FormSection,
   GeneralSection,
@@ -21,7 +22,14 @@ import type { PaymentMethodCatalogItem } from "@/lib/payment-methods";
 import { cn } from "@/lib/utils";
 
 function draftFrom(item: PaymentMethodCatalogItem): MethodDraft {
-  return { name: item.name, type: item.type, color: item.color, paymentDay: item.paymentDay };
+  return {
+    name: item.name,
+    type: item.type,
+    color: item.color,
+    paymentDay: item.paymentDay,
+    bankName: item.bankName ?? "",
+    cardEndings: item.cardEndings,
+  };
 }
 
 function isDirty(draft: MethodDraft, item: PaymentMethodCatalogItem) {
@@ -29,7 +37,10 @@ function isDirty(draft: MethodDraft, item: PaymentMethodCatalogItem) {
     draft.name.trim() !== item.name ||
     draft.type !== item.type ||
     (draft.color ?? "") !== (item.color ?? "") ||
-    (draft.type === "credit" && draft.paymentDay !== item.paymentDay)
+    (draft.type === "credit" && draft.paymentDay !== item.paymentDay) ||
+    (draft.type !== "cash" &&
+      (draft.bankName.trim() !== (item.bankName ?? "") ||
+        draft.cardEndings.join() !== item.cardEndings.join()))
   );
 }
 
@@ -124,6 +135,8 @@ export function useMethodDraft(item: PaymentMethodCatalogItem) {
       type: draft.type,
       color: draft.color,
       paymentDay: draft.type === "credit" ? draft.paymentDay : null,
+      bankName: draft.type === "cash" ? null : draft.bankName.trim() || null,
+      cardEndings: draft.type === "cash" ? [] : draft.cardEndings,
     });
     setSaving(false);
     if (!res.ok) {
@@ -207,6 +220,7 @@ export function MethodDetailPanel({
 
       <GeneralSection draft={draft} onChange={update} variant={variant} />
       <CreditSection draft={draft} onChange={update} variant={variant} />
+      <BankCardSection draft={draft} onChange={update} variant={variant} />
 
       {(dirty || error) && (
         <div className="flex items-center justify-end gap-3">

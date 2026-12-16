@@ -14,6 +14,24 @@ export function todayDateString(timeZone = APP_TIMEZONE): string {
   }).format(new Date());
 }
 
+/** Fecha (YYYY-MM-DD) y hora (HH:MM) de un instante en la zona de la app */
+export function localDateTime(date: Date, timeZone = APP_TIMEZONE): { date: string; time: string } {
+  return {
+    date: new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(date),
+    time: new Intl.DateTimeFormat("en-GB", { timeZone, hour: "2-digit", minute: "2-digit" }).format(date),
+  };
+}
+
+/** Suma dias a una fecha YYYY-MM-DD */
+export function addDays(ymd: string, days: number): string {
+  return formatYmdUtc(Date.parse(`${ymd}T12:00:00Z`) + days * 24 * 60 * 60 * 1000);
+}
+
 function formatYmdUtc(ms: number): string {
   const d = new Date(ms);
   const y = d.getUTCFullYear();

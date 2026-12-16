@@ -92,6 +92,11 @@ export const accounts = pgTable("accounts", {
   paidDueDate: date("paid_due_date", { mode: "string" }),
   creditLimit: decimal("credit_limit", { precision: 12, scale: 2 }),
   isPlaceholder: boolean("is_placeholder").default(false).notNull(),
+  // Para saber de que tarjeta habla una notificacion del banco: el banco como
+  // lo escribe el usuario ("Nu", "BBVA") y los ultimos 4 digitos (fisica,
+  // digital, adicionales...)
+  bankName: text("bank_name"),
+  cardEndings: text("card_endings").array().default([]).notNull(),
   // Archivado: se oculta del catalogo y de "Agregar gasto"; sus gastos se conservan
   archivedAt: timestamp("archived_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -121,6 +126,9 @@ export const expenses = pgTable("expenses", {
   date: timestamp("date").notNull(),
   description: text("description"),
   rawCardName: text("raw_card_name"),
+  // Monto antes de la primera edicion (ej. solo pones tu parte): asi la
+  // notificacion del banco, que trae el total, se reconoce como este gasto
+  originalAmount: integer("original_amount"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -256,6 +264,73 @@ export const cardNameMappings = pgTable(
     userNormalizedNameUnique: uniqueIndex(
       "card_name_mappings_user_normalized_unique"
     ).on(table.userId, table.normalizedName),
+  })
+);
+
+// Cargos detectados por la revision nocturna que no estaban en la app. El
+// usuario los aprueba (crea el gasto) o rechaza en "Por revisar".
+export const expenseProposals = pgTable(
+  "expense_proposals",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    // Dia que cerro la revision (YYYY-MM-DD): agrupa la bandeja
+    reviewDate: date("review_date", { mode: "string" }).notNull(),
+    // Monto del cargo en centavos. Null si llego en otra moneda (foreignAmount)
+    amount: integer("amount"),
+    foreignAmount: text("foreign_amount"),
+    merchant: text("merchant").notNull(),
+    date: date("date", { mode: "string" }).notNull(),
+    time: text("time"),
+    accountId: integer("account_id").references(() => accounts.id, { onDelete: "set null" }),
+    // exact: lo dicen los digitos, Wallet o es la unica del banco.
+    // likely: sugerencia. unknown: el usuario tiene que elegir.
+    accountMatch: text("account_match", { enum: ["exact", "likely", "unknown"] }).notNull(),
+    bank: text("bank"),
+    cardEnding: text("card_ending"),
+    cardKind: text("card_kind", { enum: ["credit", "debit"] }),
+    // Se parece a otro cargo: se muestra sin seleccionar
+    possibleRepeat: boolean("possible_repeat").default(false).notNull(),
+    status: text("status", { enum: ["pending", "approved", "rejected"] })
+      .default("pending")
+      .notNull(),
+    expenseId: integer("expense_id").references(() => expenses.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    resolvedAt: timestamp("resolved_at"),
+  },
+  (table) => ({
+    userStatusIdx: index("expense_proposals_user_status_idx").on(table.userId, table.status),
+  })
+);
+
+// Notificaciones del banco que manda el Atajo. expenseId / proposalId dicen a
+// que cargo corresponde cada una: un cargo acepta una del banco y una de
+// Wallet, asi la copia tardia de Wallet no se vuelve a proponer.
+export const bankNotifications = pgTable(
+  "bank_notifications",
+  {
+    id: serial("id").primaryKey(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    app: text("app").notNull(),
+    title: text("title").notNull(),
+    body: text("body").notNull(),
+    receivedAt: timestamp("received_at").defaultNow().notNull(),
+    status: text("status", { enum: ["pending", "processed", "failed"] })
+      .default("pending")
+      .notNull(),
+    attempts: integer("attempts").default(0).notNull(),
+    channel: text("channel", { enum: ["bank", "wallet"] }),
+    expenseId: integer("expense_id").references(() => expenses.id, { onDelete: "set null" }),
+    proposalId: integer("proposal_id").references(() => expenseProposals.id, {
+      onDelete: "set null",
+    }),
+  },
+  (table) => ({
+    userStatusIdx: index("bank_notifications_user_status_idx").on(table.userId, table.status),
   })
 );
 
@@ -485,3 +560,5 @@ export type ExchangeExpense = InferSelectModel<typeof exchangeExpenses>;
 export type NewExchangeExpense = InferInsertModel<typeof exchangeExpenses>;
 export type UserPreferences = InferSelectModel<typeof userPreferences>;
 export type NewUserPreferences = InferInsertModel<typeof userPreferences>;
+export type BankNotification = InferSelectModel<typeof bankNotifications>;
+export type ExpenseProposal = InferSelectModel<typeof expenseProposals>;

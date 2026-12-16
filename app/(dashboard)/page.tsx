@@ -29,6 +29,8 @@ import {
   monthName,
   todayDateString,
 } from "@/lib/utils/dates";
+import { PendingReviewBanner } from "@/components/review/pending-review-banner";
+import { countPendingProposals } from "@/lib/services/expense-proposals";
 import { NewExpenseButton } from "@/components/dashboard/new-expense-button";
 import {
   MonthSwitcher,
@@ -79,6 +81,7 @@ export default async function DashboardPage({
     budget,
     netWorthEntries,
     defaultBudget,
+    pendingReview,
   ] = await Promise.all([
     getAccounts(userId, { includeArchived: true }),
     getCategories(userId),
@@ -89,6 +92,7 @@ export default async function DashboardPage({
     getMonthlyBudget(userId, monthKey),
     getNetWorthEntries(userId),
     getDefaultBudget(userId),
+    countPendingProposals(userId),
   ]);
   // Archivados: fuera de "Agregar gasto" y de los resumenes, pero sus
   // gastos se pueden seguir editando.
@@ -180,6 +184,8 @@ export default async function DashboardPage({
             </header>
           </MobileHeader>
 
+          <PendingReviewBanner count={pendingReview} />
+
           <SpentCard
             variant="mobile"
             label="Gastado este mes"
@@ -231,6 +237,8 @@ export default async function DashboardPage({
               <NewExpenseButton accounts={accounts} categories={categories} />
             </div>
           </header>
+
+          <PendingReviewBanner count={pendingReview} />
 
           <div className="grid grid-cols-12 items-stretch gap-5">
             <SpentCard

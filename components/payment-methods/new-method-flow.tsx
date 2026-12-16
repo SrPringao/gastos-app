@@ -9,6 +9,7 @@ import { PAYMENT_METHOD_PALETTE } from "@/lib/account-colors";
 import { PreviewCard, TYPE_LABELS } from "./method-cards";
 import {
   ApplePaySection,
+  BankCardSection,
   CreditSection,
   FormSection,
   GeneralSection,
@@ -28,6 +29,8 @@ const EMPTY: NewMethodDraft = {
   type: null,
   color: PAYMENT_METHOD_PALETTE[0].from,
   paymentDay: null,
+  bankName: "",
+  cardEndings: [],
 };
 
 function NewMethodBody({
@@ -70,6 +73,7 @@ function NewMethodBody({
       />
       <GeneralSection draft={draft} onChange={(next) => setDraft((d) => ({ ...d, ...next }))} variant={variant} />
       <CreditSection draft={draft} onChange={(next) => setDraft((d) => ({ ...d, ...next }))} variant={variant} />
+      <BankCardSection draft={draft} onChange={(next) => setDraft((d) => ({ ...d, ...next }))} variant={variant} />
       <ApplePaySection
         names={walletNames.map((rawName) => ({ key: rawName, rawName }))}
         owners={owners}
@@ -143,6 +147,8 @@ export function NewMethodFlow({
       type: draft.type,
       color: draft.color,
       paymentDay: draft.type === "credit" ? draft.paymentDay : null,
+      bankName: draft.type === "cash" ? null : draft.bankName.trim() || null,
+      cardEndings: draft.type === "cash" ? [] : draft.cardEndings,
       ...(amount !== null && { patrimonioAmount: amount }),
     });
     if (!res.ok) {
