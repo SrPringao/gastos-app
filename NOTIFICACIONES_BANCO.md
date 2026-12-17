@@ -59,5 +59,6 @@ curl -H "Authorization: Bearer $CRON_SECRET" "https://TU-DOMINIO/api/cron/bank-r
 - Se compara contra gastos y propuestas, también rechazadas, con su monto original aunque se haya dividido.
 - Cuenta: últimos 4 dígitos, nombre de Wallet, única tarjeta del banco, última elegida para ese banco, sugerencia de la IA. Si nada aplica, se pide elegir.
 - Al aprobar un gasto, su terminación queda guardada en la tarjeta elegida, y los pendientes con la misma terminación se asignan solos.
+- Categoría: la que el usuario ya usó con ese comercio, una de las suyas que sugiera la IA, o una principal (`lib/category-catalog.ts`). Las nuevas se crean hasta que aprueba el gasto.
 
 Las notificaciones que no son compras se borran al revisarlas; las demás, a los 45 días. Si la IA falla, quedan pendientes para la siguiente noche.

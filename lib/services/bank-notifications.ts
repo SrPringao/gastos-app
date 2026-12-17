@@ -1,13 +1,20 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   accounts,
   bankNotifications,
   cardNameMappings,
+  categories,
   expenseProposals,
   expenses,
   type BankNotification,
 } from "@/lib/db/schema";
+import {
+  categoryKey,
+  findCategory,
+  MAIN_CATEGORIES,
+  suggestableCategory,
+} from "@/lib/category-catalog";
 import { missingEntries, parseBackup } from "@/lib/bank-review/backup";
 import { rejectReason } from "@/lib/bank-review/filter";
 import {
@@ -155,6 +162,7 @@ function toCandidate(n: BankNotification, p: NonNullable<ReturnType<typeof verif
     cardEnding: p.cardEnding,
     cardKind: p.cardKind === "unknown" ? null : p.cardKind,
     suggestedAccountId: p.accountId,
+    category: p.category,
   };
 }
 
@@ -162,6 +170,7 @@ function toCandidate(n: BankNotification, p: NonNullable<ReturnType<typeof verif
 async function readNotifications(
   rows: BankNotification[],
   userAccounts: Awaited<ReturnType<typeof loadAccounts>>,
+  userCategories: { name: string }[],
   extract: Extractor
 ) {
   const candidates: Candidate[] = [];
@@ -176,6 +185,8 @@ async function readNotifications(
         accounts: userAccounts
           .filter((a) => a.type !== "cash")
           .map((a) => ({ id: a.id, name: a.name, type: a.type, bank: a.bankName, endings: a.cardEndings })),
+        categories: userCategories.map((c) => c.name),
+        newCategories: MAIN_CATEGORIES.filter((name) => !findCategory(userCategories, name)),
         notifications: chunk.map((n) => {
           const r = localDateTime(n.receivedAt);
           return { id: n.id, app: n.app, title: n.title, body: n.body, received: `${r.date} ${r.time}` };
@@ -263,7 +274,17 @@ export async function reviewUser(
   if (rows.length === 0) return { proposals: 0 };
 
   const userAccounts = await loadAccounts(userId);
-  const read = await readNotifications(rows, userAccounts, options.extract ?? extractWithClaude);
+  const userCategories = await db
+    .select({ name: categories.name })
+    .from(categories)
+    .where(eq(categories.userId, userId))
+    .orderBy(asc(categories.name));
+  const read = await readNotifications(
+    rows,
+    userAccounts,
+    userCategories,
+    options.extract ?? extractWithClaude
+  );
 
   // Todo el guardado va junto. Dentro se usa solo `tx`: el pool es de 1 conexion.
   const created = await db.transaction(async (tx) => {
@@ -352,6 +373,20 @@ export async function reviewUser(
       )
       .orderBy(asc(expenseProposals.resolvedAt));
 
+    // Lo que el usuario ya eligio para ese comercio gana a lo que diga la IA
+    const categorized = await tx
+      .select({ description: expenses.description, category: categories.name })
+      .from(expenses)
+      .innerJoin(categories, eq(categories.id, expenses.categoryId))
+      .where(and(eq(expenses.userId, userId), isNotNull(expenses.description)))
+      .orderBy(desc(expenses.createdAt))
+      .limit(1000);
+    const usualCategory = new Map<string, string>();
+    for (const e of categorized) {
+      const key = categoryKey(e.description!);
+      if (!usualCategory.has(key)) usualCategory.set(key, e.category);
+    }
+
     const fromProposal = new Set(proposalRows.map((p) => p.expenseId).filter((id) => id !== null));
     const known: KnownCharge[] = [
       ...proposalRows.map((p) => {
@@ -415,6 +450,9 @@ export async function reviewUser(
               bank,
               cardEnding: c.cardEnding,
               cardKind: c.cardKind,
+              category:
+                (c.merchant && usualCategory.get(categoryKey(c.merchant))) ||
+                suggestableCategory(c.category, userCategories),
               possibleRepeat,
             })
             .returning({ id: expenseProposals.id });

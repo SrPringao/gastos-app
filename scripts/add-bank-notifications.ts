@@ -49,6 +49,10 @@ async function main() {
       )
     `);
     await tx.unsafe(`
+      ALTER TABLE expense_proposals
+      ADD COLUMN IF NOT EXISTS category text
+    `);
+    await tx.unsafe(`
       CREATE INDEX IF NOT EXISTS expense_proposals_user_status_idx
       ON expense_proposals (user_id, status)
     `);

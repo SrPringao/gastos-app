@@ -1,10 +1,21 @@
 import {
   BanknoteIcon,
   BrainIcon,
+  BusIcon,
   FuelIcon,
+  GraduationCapIcon,
+  HeartPulseIcon,
   HomeIcon,
+  PawPrintIcon,
+  PlaneIcon,
+  RepeatIcon,
+  ShoppingBagIcon,
+  ShoppingCartIcon,
+  StoreIcon,
+  TicketIcon,
   UtensilsIcon,
   WineIcon,
+  ZapIcon,
   type LucideIcon,
 } from "lucide-react";
 
@@ -49,6 +60,20 @@ const CATEGORY_STYLES: Record<string, CategoryStyle> = {
   renta: { icon: HomeIcon, color: "indigo" },
   psicologa: { icon: BrainIcon, color: "indigo" },
   sueldo: { icon: BanknoteIcon, color: "green" },
+  // Principales sugeridas (lib/category-catalog.ts)
+  restaurantes: { icon: UtensilsIcon, color: "orange" },
+  supermercado: { icon: ShoppingCartIcon, color: "green" },
+  conveniencia: { icon: StoreIcon, color: "yellow" },
+  transporte: { icon: BusIcon, color: "blue" },
+  entretenimiento: { icon: TicketIcon, color: "purple" },
+  suscripciones: { icon: RepeatIcon, color: "indigo" },
+  compras: { icon: ShoppingBagIcon, color: "purple" },
+  salud: { icon: HeartPulseIcon, color: "green" },
+  hogar: { icon: HomeIcon, color: "indigo" },
+  servicios: { icon: ZapIcon, color: "yellow" },
+  viajes: { icon: PlaneIcon, color: "blue" },
+  educacion: { icon: GraduationCapIcon, color: "orange" },
+  mascotas: { icon: PawPrintIcon, color: "orange" },
 };
 
 function normalize(value: string): string {

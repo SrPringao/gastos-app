@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accounts, categories, expenseProposals } from "@/lib/db/schema";
+import { categoryKey } from "@/lib/category-catalog";
 import { createExpense } from "@/lib/services/expenses";
 
 export type PendingProposal = {
@@ -16,6 +17,8 @@ export type PendingProposal = {
   bank: string | null;
   cardEnding: string | null;
   possibleRepeat: boolean;
+  /** Nombre sugerido; puede no existir todavia */
+  category: string | null;
 };
 
 export async function getPendingProposals(userId: string): Promise<PendingProposal[]> {
@@ -33,6 +36,7 @@ export async function getPendingProposals(userId: string): Promise<PendingPropos
       bank: expenseProposals.bank,
       cardEnding: expenseProposals.cardEnding,
       possibleRepeat: expenseProposals.possibleRepeat,
+      category: expenseProposals.category,
     })
     .from(expenseProposals)
     .where(and(eq(expenseProposals.userId, userId), eq(expenseProposals.status, "pending")))
@@ -101,7 +105,8 @@ export type ApproveInput = {
   /** Cambios del usuario; si faltan se usa lo detectado */
   merchant?: string;
   date?: string;
-  categoryId?: number | null;
+  /** Nombre: si el usuario no la tiene, se crea */
+  category?: string | null;
 };
 
 /** Crea el gasto de cada propuesta. `amount` en centavos: puede ser solo la parte del usuario */
@@ -117,11 +122,28 @@ export async function approveProposals(
         .where(and(eq(accounts.userId, userId), eq(accounts.isPlaceholder, false)))
     ).map((a) => a.id)
   );
-  const ownCategories = new Set(
+  const categoryIds = new Map(
     (
-      await db.select({ id: categories.id }).from(categories).where(eq(categories.userId, userId))
-    ).map((c) => c.id)
+      await db
+        .select({ id: categories.id, name: categories.name })
+        .from(categories)
+        .where(eq(categories.userId, userId))
+    ).map((c) => [categoryKey(c.name), c.id])
   );
+  async function categoryIdFor(name: string | null | undefined): Promise<number | null> {
+    if (!name?.trim()) return null;
+    const key = categoryKey(name);
+    let id = categoryIds.get(key);
+    if (id === undefined) {
+      const [created] = await db
+        .insert(categories)
+        .values({ userId, name: name.trim() })
+        .returning({ id: categories.id });
+      id = created.id;
+      categoryIds.set(key, id);
+    }
+    return id;
+  }
   const approved: number[] = [];
   const failed: { id: number; error: string }[] = [];
 
@@ -156,7 +178,7 @@ export async function approveProposals(
         // La propuesta conserva los datos del banco: con ellos se reconoce el cargo despues
         date: item.date ?? claimed.date,
         description: item.merchant ?? claimed.merchant,
-        categoryId: item.categoryId && ownCategories.has(item.categoryId) ? item.categoryId : null,
+        categoryId: await categoryIdFor(item.category),
       });
       if ("id" in result) expenseId = result.id;
       else if (result.error) error = result.error;

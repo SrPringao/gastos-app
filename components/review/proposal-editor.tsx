@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/eb/form-kit";
 import { DateRow } from "@/components/ui/eb/date-row";
 import { CategoryPicker } from "@/components/category-picker";
+import { findCategory, MAIN_CATEGORIES } from "@/lib/category-catalog";
 import { formatMoney } from "@/lib/utils/money";
 import { todayDateString } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
@@ -24,7 +25,8 @@ export type ProposalDraft = {
   merchant: string;
   amount: number | null;
   accountId: number | null;
-  categoryId: number | null;
+  /** Nombre; si no existe se crea al agregar el gasto */
+  category: string | null;
   date: string;
 };
 
@@ -138,6 +140,13 @@ export function ProposalEditor({
     setDraft((d) => ({ ...d, ...patch }));
   }
 
+  // Las principales que no tiene llevan id negativo: todavia no existen
+  const newCategories = MAIN_CATEGORIES.map((name, i) => ({ id: -(i + 1), name })).filter(
+    (c) => !findCategory(categories, c.name)
+  );
+  const options = [...categories, ...newCategories];
+  const category = findCategory(options, draft.category);
+
   const hint = cardHint(p, draft.accountId, accounts.find((a) => a.id === draft.accountId)?.name);
 
   return (
@@ -193,8 +202,14 @@ export function ProposalEditor({
 
       <CategoryPicker
         categories={categories}
-        value={draft.categoryId}
-        onChange={(categoryId) => update({ categoryId })}
+        extra={newCategories}
+        value={category?.id ?? null}
+        onChange={(id) => update({ category: options.find((c) => c.id === id)?.name ?? null })}
+        footer={
+          category && category.id < 0
+            ? `Es nueva: se creará ${category.name} al agregar el gasto.`
+            : undefined
+        }
       />
 
       <div className="flex flex-col gap-2.5">

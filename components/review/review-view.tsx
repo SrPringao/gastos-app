@@ -11,6 +11,7 @@ import type { PickerMethod } from "@/components/ui/eb/form-kit";
 import { CardEndingsSheet, type CardWithEndings } from "./card-endings-sheet";
 import { ProposalEditor, type ProposalDraft } from "./proposal-editor";
 import { showToast } from "@/components/ui/eb/toast";
+import { findCategory } from "@/lib/category-catalog";
 import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth, formatLongDay } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
@@ -180,7 +181,7 @@ export function ReviewView({
             merchant: p.merchant,
             amount: p.amount,
             accountId: p.accountId,
-            categoryId: null,
+            category: p.category,
             date: p.date,
           };
           const account = accounts.find((a) => a.id === draft.accountId) ?? null;
@@ -347,7 +348,11 @@ export function ReviewView({
                     proposal={i.p}
                     draft={i.draft}
                     account={i.account}
-                    categoryName={categories.find((c) => c.id === i.draft.categoryId)?.name ?? null}
+                    categoryName={
+                      i.draft.category && !findCategory(categories, i.draft.category)
+                        ? `+ ${i.draft.category}`
+                        : i.draft.category
+                    }
                     selected={i.selected}
                     disabled={busy}
                     onToggle={() => setPicked((s) => ({ ...s, [i.p.id]: !i.selected }))}

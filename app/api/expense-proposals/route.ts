@@ -21,7 +21,7 @@ const BodySchema = z.discriminatedUnion("action", [
           accountId: z.number().int().positive(),
           merchant: z.string().trim().min(1).max(120).optional(),
           date: z.iso.date().optional(),
-          categoryId: z.number().int().positive().nullish(),
+          category: z.string().trim().min(1).max(60).nullish(),
         })
       )
       .min(1)

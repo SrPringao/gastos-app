@@ -11,19 +11,24 @@ const VISIBLE_CATEGORIES = 8;
 /** Categoria opcional: chips con las primeras y una hoja con todas */
 export function CategoryPicker({
   categories,
+  extra = [],
+  footer,
   value,
   onChange,
 }: {
   categories: { id: number; name: string }[];
+  /** Opciones que el usuario aun no tiene; van despues de las suyas */
+  extra?: { id: number; name: string }[];
+  footer?: string;
   value: number | null;
   onChange: (id: number | null) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
   const [query, setQuery] = useState("");
 
-  if (categories.length === 0) return null;
+  if (categories.length + extra.length === 0) return null;
 
-  const sorted = [...categories].sort((a, b) => a.name.localeCompare(b.name, "es-MX"));
+  const sorted = [...[...categories].sort((a, b) => a.name.localeCompare(b.name, "es-MX")), ...extra];
   let visible = sorted.slice(0, VISIBLE_CATEGORIES);
   const selected = sorted.find((category) => category.id === value);
   if (selected && !visible.includes(selected)) {
@@ -63,6 +68,7 @@ export function CategoryPicker({
             Más
           </button>
         </div>
+        {footer && <p className="text-eb-text-tertiary px-4 text-[13px]">{footer}</p>}
       </section>
 
       <EbSheet open={showAll} onClose={close} title="Categorías" nested>

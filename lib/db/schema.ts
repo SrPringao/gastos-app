@@ -291,6 +291,9 @@ export const expenseProposals = pgTable(
     bank: text("bank"),
     cardEnding: text("card_ending"),
     cardKind: text("card_kind", { enum: ["credit", "debit"] }),
+    // Nombre sugerido: de una categoria del usuario o de una principal que se
+    // crea hasta que aprueba el gasto
+    category: text("category"),
     // Se parece a otro cargo: se muestra sin seleccionar
     possibleRepeat: boolean("possible_repeat").default(false).notNull(),
     status: text("status", { enum: ["pending", "approved", "rejected"] })

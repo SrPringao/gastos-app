@@ -28,8 +28,9 @@ export type Candidate = {
   bank: string | null;
   cardEnding: string | null;
   cardKind: "credit" | "debit" | null;
-  /** Sugerencia de la IA */
+  /** Sugerencias de la IA */
   suggestedAccountId: number | null;
+  category: string | null;
 };
 
 // ---------------------------------------------------------------------------
