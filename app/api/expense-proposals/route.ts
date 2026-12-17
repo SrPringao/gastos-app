@@ -19,6 +19,9 @@ const BodySchema = z.discriminatedUnion("action", [
           /** Centavos */
           amount: z.number().int().positive().max(2_000_000_000),
           accountId: z.number().int().positive(),
+          merchant: z.string().trim().min(1).max(120).optional(),
+          date: z.iso.date().optional(),
+          categoryId: z.number().int().positive().nullish(),
         })
       )
       .min(1)

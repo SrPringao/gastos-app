@@ -26,6 +26,7 @@ import {
   type KnownCharge,
   type NewProposal,
 } from "@/lib/bank-review/match";
+import { countPendingProposals } from "@/lib/services/expense-proposals";
 import { sendToUser } from "@/lib/services/push-notifications";
 import { addDays, localDateTime } from "@/lib/utils/dates";
 
@@ -198,6 +199,49 @@ async function readNotifications(
     }
   }
   return { candidates, others, unread };
+}
+
+export type ReviewReminder = "morning" | "evening";
+
+/** Mismo tag en los tres avisos: el nuevo reemplaza al anterior, no se acumulan */
+function notifyPendingReview(userId: string, count: number, moment: "ready" | ReviewReminder) {
+  const expenses = count === 1 ? "1 gasto" : `${count} gastos`;
+  const text = {
+    ready: {
+      title: "Tu revisión de gastos está lista",
+      body: `Tienes ${expenses} por aprobar. Revísalos en "Por revisar".`,
+    },
+    morning: {
+      title: `Tienes ${expenses} por autorizar`,
+      body: `Recuerda aprobarlos o rechazarlos en "Por revisar".`,
+    },
+    evening: {
+      title: count === 1 ? "Aún tienes 1 gasto pendiente" : `Aún tienes ${count} gastos pendientes`,
+      body: "Revísalos antes de que termine el día. Toca para verlos.",
+    },
+  }[moment];
+  return sendToUser({ userId, ...text, url: "/por-revisar", tag: "bank-review" });
+}
+
+/** Recordatorio a quien todavia tiene cargos sin revisar */
+export async function remindPendingReviews(
+  moment: ReviewReminder
+): Promise<{ users: number; notified: number }> {
+  const rows = await db
+    .select({ userId: expenseProposals.userId, count: sql<number>`COUNT(*)::int` })
+    .from(expenseProposals)
+    .where(eq(expenseProposals.status, "pending"))
+    .groupBy(expenseProposals.userId);
+  let notified = 0;
+  for (const { userId, count } of rows) {
+    try {
+      const result = await notifyPendingReview(userId, count, moment);
+      if (result.sent > 0) notified += 1;
+    } catch (error) {
+      console.error("[bank-review] recordatorio:", error);
+    }
+  }
+  return { users: rows.length, notified };
 }
 
 export async function reviewUser(
@@ -391,13 +435,7 @@ export async function reviewUser(
 
   if (created > 0) {
     try {
-      await sendToUser({
-        userId,
-        title: created === 1 ? "1 gasto por revisar" : `${created} gastos por revisar`,
-        body: "Encontramos cargos que no estaban en la app",
-        url: "/por-revisar",
-        tag: `bank-review-${options.reviewDate}`,
-      });
+      await notifyPendingReview(userId, await countPendingProposals(userId), "ready");
     } catch (error) {
       console.error("[bank-review] push:", error);
     }

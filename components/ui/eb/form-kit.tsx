@@ -463,7 +463,7 @@ export function MethodPickerRow({
   );
 }
 
-export function PickerOption({
+function PickerOption({
   selected,
   disabled,
   onSelect,

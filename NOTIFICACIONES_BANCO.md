@@ -8,7 +8,8 @@ Notificación del banco o de Wallet
   -> 23:59 (México): /api/cron/bank-review
        Haiku separa las compras y lee comercio, monto y tarjeta
        El código asigna la cuenta y descarta lo ya registrado
-  -> Push -> /por-revisar: agregar, dividir o rechazar
+  -> Push -> /por-revisar: editar, agregar o rechazar
+  -> 09:00 y 19:00: /api/cron/review-reminder/morning y /evening, si quedan pendientes
 ```
 
 ## Atajo
@@ -57,5 +58,6 @@ curl -H "Authorization: Bearer $CRON_SECRET" "https://TU-DOMINIO/api/cron/bank-r
 - Un cargo acepta una notificación del banco y una de Wallet. Tres compras iguales son tres cargos; la copia de Wallet, hasta 15 días después, no es uno nuevo.
 - Se compara contra gastos y propuestas, también rechazadas, con su monto original aunque se haya dividido.
 - Cuenta: últimos 4 dígitos, nombre de Wallet, única tarjeta del banco, última elegida para ese banco, sugerencia de la IA. Si nada aplica, se pide elegir.
+- Al aprobar un gasto, su terminación queda guardada en la tarjeta elegida, y los pendientes con la misma terminación se asignan solos.
 
 Las notificaciones que no son compras se borran al revisarlas; las demás, a los 45 días. Si la IA falla, quedan pendientes para la siguiente noche.

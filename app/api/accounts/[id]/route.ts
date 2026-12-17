@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { updateAccount, getAccountById } from "@/lib/services/accounts";
 import { getCurrentUserId } from "@/lib/auth";
+import { settlePendingEndings } from "@/lib/services/expense-proposals";
 
 export async function GET(
   _request: NextRequest,
@@ -67,6 +68,10 @@ export async function PATCH(
 
     if ("error" in result) {
       return NextResponse.json({ error: result.error }, { status: 400 });
+    }
+
+    if (Array.isArray(body.cardEndings)) {
+      await settlePendingEndings(userId, id, body.cardEndings);
     }
 
     return NextResponse.json({ success: true });

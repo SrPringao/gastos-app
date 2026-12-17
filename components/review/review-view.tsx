@@ -1,35 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { CheckIcon, ChevronRightIcon, InboxIcon, PencilIcon, XIcon } from "lucide-react";
+import { CheckIcon, ChevronRightIcon, CreditCardIcon, InboxIcon, XIcon } from "lucide-react";
 import { EbCard } from "@/components/ui/eb/card";
 import { GroupHeader } from "@/components/ui/eb/grouped-list";
 import { AccountThumb } from "@/components/ui/eb/account-card";
-import { ActionSheet, EbSheet } from "@/components/ui/eb/sheet";
-import {
-  centsToAmountInput,
-  GroupBox,
-  parseAmount,
-  PickerOption,
-  UpDownIcon,
-  type PickerMethod,
-} from "@/components/ui/eb/form-kit";
+import { ActionSheet } from "@/components/ui/eb/sheet";
+import type { PickerMethod } from "@/components/ui/eb/form-kit";
+import { CardEndingsSheet, type CardWithEndings } from "./card-endings-sheet";
+import { ProposalEditor, type ProposalDraft } from "./proposal-editor";
 import { showToast } from "@/components/ui/eb/toast";
 import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth, formatLongDay } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
 import type { PendingProposal } from "@/lib/services/expense-proposals";
-
-type Edit = { amount?: number; accountId?: number };
-
-const SPLITS = [
-  { label: "Todo", parts: 1 },
-  { label: "La mitad", parts: 2 },
-  { label: "Un tercio", parts: 3 },
-  { label: "Un cuarto", parts: 4 },
-];
 
 async function post<T>(body: unknown): Promise<T | null> {
   try {
@@ -44,121 +29,40 @@ async function post<T>(body: unknown): Promise<T | null> {
   }
 }
 
-/** "¿Cuánto te toca?": se abre dentro de la misma fila */
-function AmountEditor({
-  total,
-  value,
-  onSave,
-  onClose,
-}: {
-  total: number | null;
-  value: number | null;
-  onSave: (cents: number) => void;
-  onClose: () => void;
-}) {
-  const [text, setText] = useState(centsToAmountInput(value));
-  const cents = parseAmount(text);
-  const valid = cents !== null && cents > 0;
-
-  return (
-    <form
-      className="flex flex-col gap-2.5 pb-3.5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (valid) onSave(cents);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
-      }}
-    >
-      <div className="flex items-center gap-2">
-        <label className="eb-well flex min-w-0 flex-1 items-center gap-1 focus-within:ring-2 focus-within:ring-[var(--eb-accent)]">
-          <span className="text-eb-text-tertiary text-[16px]">$</span>
-          <input
-            autoFocus
-            inputMode="decimal"
-            autoComplete="off"
-            aria-label={total === null ? "Monto en pesos" : "Cuánto te toca"}
-            placeholder={total === null ? "Monto en pesos" : "Tu parte"}
-            value={text}
-            onFocus={(e) => e.target.select()}
-            onChange={(e) => setText(e.target.value.replace(/[^0-9.,]/g, ""))}
-            className="text-eb-text placeholder:text-eb-text-tertiary min-w-0 flex-1 border-0 bg-transparent text-[16px] font-semibold tabular-nums outline-none"
-          />
-        </label>
-        <button
-          type="submit"
-          disabled={!valid}
-          className="eb-btn-primary h-11 rounded-[22px] px-[18px] text-[15px] disabled:opacity-40"
-        >
-          Listo
-        </button>
-      </div>
-      {total !== null && (
-        <div className="flex flex-wrap gap-1.5">
-          {SPLITS.map(({ label, parts }) => {
-            const share = Math.round(total / parts);
-            return (
-              <button
-                key={parts}
-                type="button"
-                onClick={() => onSave(share)}
-                className={cn(
-                  "min-h-9 rounded-[9px] px-3 text-[13px]",
-                  share === value
-                    ? "text-eb-text bg-[var(--eb-segmented-active)] font-semibold"
-                    : "text-eb-text-muted bg-[var(--eb-glass-strong)]"
-                )}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </form>
-  );
-}
-
 function ProposalRow({
   proposal: p,
-  edit,
+  draft,
   account,
+  categoryName,
   selected,
-  editing,
   disabled,
   onToggle,
-  onEditAmount,
-  onAmount,
-  onPickAccount,
+  onOpen,
   onReject,
 }: {
   proposal: PendingProposal;
-  edit: Edit;
+  draft: ProposalDraft;
   account: PickerMethod | null;
+  categoryName: string | null;
   selected: boolean;
-  editing: boolean;
   disabled: boolean;
   onToggle: () => void;
-  onEditAmount: (open: boolean) => void;
-  onAmount: (cents: number) => void;
-  onPickAccount: () => void;
+  onOpen: () => void;
   onReject: () => void;
 }) {
-  const amount = edit.amount ?? p.amount;
-  const changed = p.amount !== null && amount !== p.amount;
-  const guess = p.accountMatch !== "exact" && edit.accountId === undefined;
+  const changed = p.amount !== null && draft.amount !== p.amount;
+  const guess = p.accountMatch !== "exact" && draft.accountId === p.accountId;
 
   return (
-    <div className="eb-row eb-row--static flex gap-1.5 pr-1.5 pl-1.5 md:pr-3 md:pl-3">
+    <div className="eb-row eb-row--static flex gap-0.5 pr-1.5 pl-1.5 md:pr-3 md:pl-3">
       <button
         type="button"
         role="checkbox"
         aria-checked={selected}
-        aria-label={`Seleccionar ${p.merchant}`}
+        aria-label={`Seleccionar ${draft.merchant}`}
         disabled={disabled}
         onClick={onToggle}
-        className="flex size-11 flex-none items-center justify-center self-start pt-2"
+        className="flex w-11 flex-none items-center justify-center"
       >
         <span
           className={cn(
@@ -171,90 +75,65 @@ function ProposalRow({
         </span>
       </button>
 
-      <div className="eb-row-body border-eb-separator min-w-0 flex-1 border-b">
-        <div className="flex items-start gap-1">
-          <div className="flex min-w-0 flex-1 flex-col gap-px pt-2.5">
-            <span className="truncate text-[16px] font-medium md:text-[15px]">{p.merchant}</span>
-            <span className="text-eb-text-tertiary truncate text-[13px]">
-              {formatDayMonth(p.date)}
-              {p.time ? `, ${p.time}` : ""}
-            </span>
-          </div>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-expanded={editing}
-            aria-label={
-              amount === null ? `Escribir el monto de ${p.merchant}` : `Cambiar monto, ${formatMoney(amount)}`
-            }
-            onClick={() => onEditAmount(!editing)}
-            className="flex min-h-11 flex-none flex-col items-end justify-center pt-1.5 pl-2"
-          >
-            <span className="flex items-center gap-1.5">
-              <PencilIcon size={12} strokeWidth={2.2} className="text-eb-text-tertiary" aria-hidden="true" />
-              {amount === null ? (
-                <span className="text-eb-orange text-[15px] font-semibold">{p.foreignAmount}</span>
-              ) : (
-                <span className="text-[16px] font-semibold tabular-nums">{formatMoney(amount)}</span>
-              )}
-            </span>
-            {changed && (
-              <span className="text-eb-text-tertiary text-[12px] tabular-nums">de {formatMoney(p.amount!)}</span>
-            )}
-            {amount === null && <span className="text-eb-text-tertiary text-[12px]">Ponlo en pesos</span>}
-          </button>
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={`Rechazar ${p.merchant}`}
-            onClick={onReject}
-            className="text-eb-text-tertiary hover:text-eb-red flex size-11 flex-none items-center justify-center pt-1.5"
-          >
-            <XIcon size={18} strokeWidth={2.2} aria-hidden="true" />
-          </button>
-        </div>
-
+      <div className="eb-row-body border-eb-separator flex min-w-0 flex-1 items-center border-b">
         <button
           type="button"
           disabled={disabled}
           aria-haspopup="dialog"
-          onClick={onPickAccount}
-          className="flex min-h-11 max-w-full items-center gap-2 pb-1 text-left text-[14px]"
+          aria-label={`Editar ${draft.merchant}`}
+          onClick={onOpen}
+          className="text-eb-text flex min-h-[72px] min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 text-left active:opacity-70"
         >
-          {account ? (
-            <>
-              <AccountThumb
-                color={account.color}
-                isCash={account.type === "cash"}
-                chip={account.id % 2 === 0 ? "silver" : "gold"}
-                size="sm"
-              />
-              <span className="text-eb-text-secondary truncate">
-                {guess ? `Parece ${account.name}` : account.name}
-              </span>
-            </>
-          ) : (
-            <span className="text-eb-orange truncate">
-              Elige la tarjeta
-              {p.bank ? ` (${p.bank}${p.cardEnding ? ` ${p.cardEnding}` : ""})` : ""}
-            </span>
+          {account && (
+            <AccountThumb
+              color={account.color}
+              isCash={account.type === "cash"}
+              chip={account.id % 2 === 0 ? "silver" : "gold"}
+              size="sm"
+            />
           )}
-          <UpDownIcon />
+          <span className="flex min-w-0 flex-1 flex-col gap-px">
+            <span className="flex items-baseline justify-between gap-3">
+              <span className="truncate text-[16px] font-medium md:text-[15px]">{draft.merchant}</span>
+              {draft.amount === null ? (
+                <span className="text-eb-orange flex-none text-[15px] font-semibold">{p.foreignAmount}</span>
+              ) : (
+                <span className="flex-none text-[16px] font-semibold tabular-nums">
+                  {formatMoney(draft.amount)}
+                </span>
+              )}
+            </span>
+            <span className="text-eb-text-tertiary flex items-baseline justify-between gap-3 text-[13px]">
+              <span className={cn("truncate", !account && "text-eb-orange")}>
+                {account
+                  ? guess
+                    ? `¿Es ${account.name}?${p.cardEnding ? ` (${p.cardEnding})` : ""}`
+                    : account.name
+                  : `Elige la tarjeta${p.bank ? ` (${p.bank}${p.cardEnding ? ` ${p.cardEnding}` : ""})` : ""}`}
+              </span>
+              <span className="flex-none tabular-nums">
+                {draft.amount === null ? "Ponlo en pesos" : changed ? `de ${formatMoney(p.amount!)}` : ""}
+              </span>
+            </span>
+            <span className="text-eb-text-tertiary truncate text-[13px]">
+              {formatDayMonth(draft.date)}
+              {p.time && draft.date === p.date ? `, ${p.time}` : ""}
+              {categoryName ? ` · ${categoryName}` : ""}
+            </span>
+            {p.possibleRepeat && (
+              <span className="text-eb-orange text-[13px]">Hay otro igual. Márcalo si fueron dos compras.</span>
+            )}
+          </span>
         </button>
-
-        {p.possibleRepeat && (
-          <p className="text-eb-orange pb-2.5 text-[13px]">
-            Hay otro cargo igual. Márcalo solo si fueron dos compras.
-          </p>
-        )}
-        {editing && (
-          <AmountEditor
-            total={p.amount}
-            value={amount}
-            onSave={onAmount}
-            onClose={() => onEditAmount(false)}
-          />
-        )}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={`Rechazar ${draft.merchant}`}
+          onClick={onReject}
+          className="text-eb-text-tertiary hover:text-eb-red flex size-11 flex-none items-center justify-center"
+        >
+          <XIcon size={18} strokeWidth={2.2} aria-hidden="true" />
+        </button>
       </div>
     </div>
   );
@@ -263,21 +142,23 @@ function ProposalRow({
 export function ReviewView({
   proposals,
   accounts,
-  incompleteCards,
+  categories,
+  cards,
 }: {
   proposals: PendingProposal[];
   accounts: PickerMethod[];
-  /** Tarjetas sin ultimos 4 digitos */
-  incompleteCards: string[];
+  categories: { id: number; name: string }[];
+  /** Tarjetas (sin efectivo) con sus terminaciones guardadas */
+  cards: CardWithEndings[];
 }) {
   const router = useRouter();
-  const [edits, setEdits] = useState<Record<number, Edit>>({});
+  const [edits, setEdits] = useState<Record<number, ProposalDraft>>({});
   // Solo lo que el usuario cambio; el resto usa la seleccion por defecto
   const [picked, setPicked] = useState<Record<number, boolean>>({});
   const [hidden, setHidden] = useState<Set<number>>(new Set());
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [accountFor, setAccountFor] = useState<PendingProposal | null>(null);
-  const [accountOpen, setAccountOpen] = useState(false);
+  // `n` cambia en cada apertura para que la hoja empiece con los datos guardados
+  const [editor, setEditor] = useState<{ id: number; n: number; open: boolean } | null>(null);
+  const [cardsOpen, setCardsOpen] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -295,11 +176,16 @@ export function ReviewView({
       proposals
         .filter((p) => !hidden.has(p.id))
         .map((p) => {
-          const edit = edits[p.id] ?? {};
-          const account = accounts.find((a) => a.id === (edit.accountId ?? p.accountId)) ?? null;
-          const amount = edit.amount ?? p.amount;
-          const ready = account !== null && amount !== null;
-          return { p, edit, account, amount, ready, selected: picked[p.id] ?? (ready && !p.possibleRepeat) };
+          const draft = edits[p.id] ?? {
+            merchant: p.merchant,
+            amount: p.amount,
+            accountId: p.accountId,
+            categoryId: null,
+            date: p.date,
+          };
+          const account = accounts.find((a) => a.id === draft.accountId) ?? null;
+          const ready = account !== null && draft.amount !== null;
+          return { p, draft, account, ready, selected: picked[p.id] ?? (ready && !p.possibleRepeat) };
         }),
     [proposals, hidden, edits, accounts, picked]
   );
@@ -312,16 +198,16 @@ export function ReviewView({
   }, [items]);
 
   const selected = items.filter((i) => i.selected);
-  const total = selected.reduce((sum, i) => sum + (i.amount ?? 0), 0);
+  const total = selected.reduce((sum, i) => sum + (i.draft.amount ?? 0), 0);
   const all = selected.length === items.length;
 
-  function patch(id: number, next: Edit) {
-    setEdits((e) => ({ ...e, [id]: { ...e[id], ...next } }));
-  }
+  const editing = items.find((i) => i.p.id === editor?.id);
 
-  function pickAccount(p: PendingProposal) {
-    setAccountFor(p);
-    setAccountOpen(true);
+  function openEditor(id: number) {
+    setEditor((e) => ({ id, n: (e?.n ?? 0) + 1, open: true }));
+  }
+  function closeEditor() {
+    setEditor((e) => e && { ...e, open: false });
   }
 
   function setHiddenIds(ids: number[], hide: boolean) {
@@ -332,17 +218,17 @@ export function ReviewView({
     });
   }
 
-  async function approve() {
+  function approveSelected() {
     const missing = selected.find((i) => !i.ready);
-    if (missing) {
-      if (missing.account === null) pickAccount(missing.p);
-      else setEditingId(missing.p.id);
-      return;
-    }
+    if (missing) openEditor(missing.p.id);
+    else approve(selected.map((i) => ({ id: i.p.id, draft: i.draft })));
+  }
+
+  async function approve(list: { id: number; draft: ProposalDraft }[]) {
     setBusy(true);
     const res = await post<{ approved: number[]; failed: { id: number; error: string }[] }>({
       action: "approve",
-      items: selected.map((i) => ({ id: i.p.id, amount: i.amount, accountId: i.account!.id })),
+      items: list.map(({ id, draft }) => ({ id, ...draft })),
     });
     setBusy(false);
     if (!res) {
@@ -351,13 +237,12 @@ export function ReviewView({
       return;
     }
     setHiddenIds(res.approved, true);
-    setEditingId(null);
     const n = res.approved.length;
     showToast({
       raised: true,
       message:
         res.failed.length > 0
-          ? `${n} de ${selected.length} agregados. ${res.failed[0].error}.`
+          ? `${n} de ${list.length} agregados. ${res.failed[0].error}.`
           : n === 1
             ? "Gasto agregado"
             : `${n} gastos agregados`,
@@ -392,20 +277,25 @@ export function ReviewView({
     });
   }
 
-  const setup = incompleteCards.length > 0 && (
-    <Link
-      href="/cuentas"
-      className="text-eb-text flex items-center gap-3 rounded-[18px] px-4 py-3.5"
+  const missingEndings = cards.filter((c) => c.cardEndings.length === 0).length;
+  const setup = missingEndings > 0 && (
+    <button
+      type="button"
+      aria-haspopup="dialog"
+      onClick={() => setCardsOpen(true)}
+      className="text-eb-text flex w-full items-center gap-3 rounded-[18px] px-4 py-3.5 text-left active:opacity-80"
       style={{ background: "var(--eb-group-solid)" }}
     >
+      <CreditCardIcon size={22} strokeWidth={1.8} className="text-eb-link flex-none" aria-hidden="true" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-[15px] font-medium">Agrega los últimos 4 dígitos de tus tarjetas</span>
+        <span className="text-[15px] font-medium">Reconocer mis tarjetas</span>
         <span className="text-eb-text-tertiary text-[13px]">
-          Así cada cargo llega a la correcta. Faltan: {incompleteCards.join(", ")}
+          {missingEndings === 1 ? "Falta 1" : `Faltan ${missingEndings}`}. Pon sus últimos 4 dígitos o deja
+          que los aprendamos cuando apruebes gastos.
         </span>
       </span>
       <ChevronRightIcon size={14} strokeWidth={2.6} className="text-eb-chevron flex-none" aria-hidden="true" />
-    </Link>
+    </button>
   );
 
   return (
@@ -455,18 +345,13 @@ export function ReviewView({
                   <ProposalRow
                     key={i.p.id}
                     proposal={i.p}
-                    edit={i.edit}
+                    draft={i.draft}
                     account={i.account}
+                    categoryName={categories.find((c) => c.id === i.draft.categoryId)?.name ?? null}
                     selected={i.selected}
-                    editing={editingId === i.p.id}
                     disabled={busy}
                     onToggle={() => setPicked((s) => ({ ...s, [i.p.id]: !i.selected }))}
-                    onEditAmount={(open) => setEditingId(open ? i.p.id : null)}
-                    onAmount={(amount) => {
-                      patch(i.p.id, { amount });
-                      setEditingId(null);
-                    }}
-                    onPickAccount={() => pickAccount(i.p)}
+                    onOpen={() => openEditor(i.p.id)}
                     onReject={() => reject([i.p.id])}
                   />
                 ))}
@@ -487,18 +372,22 @@ export function ReviewView({
             <button
               type="button"
               disabled={busy || selected.length === 0}
-              onClick={approve}
+              onClick={approveSelected}
               className="eb-btn-primary h-[50px] min-w-0 flex-1 truncate rounded-[25px] px-4 text-[16px] disabled:opacity-60 disabled:saturate-50"
             >
               {busy
                 ? "Agregando..."
                 : selected.length === 0
                   ? "Elige cuáles agregar"
-                  : `${all && items.length > 1 ? "Agregar todos" : `Agregar ${selected.length}`} · ${formatMoney(total)}`}
+                  : all && items.length > 1
+                    ? "Agregar todos"
+                    : `Agregar ${selected.length} · ${formatMoney(total)}`}
             </button>
           </div>
         </>
       )}
+
+      <CardEndingsSheet open={cardsOpen} onClose={() => setCardsOpen(false)} cards={cards} />
 
       <ActionSheet
         open={confirmReject}
@@ -513,48 +402,39 @@ export function ReviewView({
         onCancel={() => setConfirmReject(false)}
       />
 
-      <EbSheet open={accountOpen} onClose={() => setAccountOpen(false)} title="¿Con qué pagaste?">
-        {accountFor && (
-          <p className="text-eb-text-tertiary px-1 text-[14px]">
-            {accountFor.merchant}
-            {accountFor.bank ? `. El aviso llegó de ${accountFor.bank}` : ""}
-            {accountFor.cardEnding
-              ? `, terminación ${accountFor.cardEnding}. La recordaremos para la próxima.`
-              : "."}
-          </p>
-        )}
-        {accounts.length > 0 ? (
-          <GroupBox variant="mobile">
-            {accounts.map((a) => (
-              <PickerOption
-                key={a.id}
-                selected={
-                  !!accountFor && (edits[accountFor.id]?.accountId ?? accountFor.accountId) === a.id
-                }
-                onSelect={() => {
-                  if (accountFor) {
-                    patch(accountFor.id, { accountId: a.id });
+      {editor && editing && (
+        <ProposalEditor
+          key={`${editor.id}-${editor.n}`}
+          proposal={editing.p}
+          initial={editing.draft}
+          open={editor.open}
+          accounts={accounts}
+          categories={categories}
+          onClose={closeEditor}
+          onDone={(draft, add) => {
+            setEdits((e) => {
+              const next = { ...e, [editor.id]: draft };
+              // La misma terminacion es la misma tarjeta: no se pregunta otra vez
+              const { cardEnding, accountId } = editing.p;
+              if (cardEnding && draft.accountId !== null && draft.accountId !== accountId) {
+                for (const i of items) {
+                  const asks = i.p.accountMatch !== "exact" && i.draft.accountId === i.p.accountId;
+                  if (i.p.id !== editor.id && i.p.cardEnding === cardEnding && asks) {
+                    next[i.p.id] = { ...i.draft, accountId: draft.accountId };
                   }
-                  setAccountOpen(false);
-                }}
-                leading={
-                  <AccountThumb
-                    color={a.color}
-                    isCash={a.type === "cash"}
-                    chip={a.id % 2 === 0 ? "silver" : "gold"}
-                    size="sm"
-                  />
                 }
-                title={a.name}
-              />
-            ))}
-          </GroupBox>
-        ) : (
-          <Link href="/cuentas" className="eb-link px-1 text-[16px]">
-            Agrega tu primera tarjeta
-          </Link>
-        )}
-      </EbSheet>
+              }
+              return next;
+            });
+            closeEditor();
+            if (add) approve([{ id: editor.id, draft }]);
+          }}
+          onReject={() => {
+            closeEditor();
+            reject([editor.id]);
+          }}
+        />
+      )}
     </div>
   );
 }

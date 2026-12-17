@@ -7,6 +7,14 @@
     {
       "path": "/api/cron/bank-review",
       "schedule": "59 5 * * *"
+    },
+    {
+      "path": "/api/cron/review-reminder/morning",
+      "schedule": "0 15 * * *"
+    },
+    {
+      "path": "/api/cron/review-reminder/evening",
+      "schedule": "0 1 * * *"
     }
   ]
 }

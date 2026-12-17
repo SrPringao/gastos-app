@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { accounts, expenseProposals } from "@/lib/db/schema";
+import { accounts, categories, expenseProposals } from "@/lib/db/schema";
 import { createExpense } from "@/lib/services/expenses";
 
 export type PendingProposal = {
@@ -51,19 +51,58 @@ export async function countPendingProposals(userId: string): Promise<number> {
   );
 }
 
-/** Si el usuario eligio la tarjeta de una terminacion nueva, se guarda para la proxima */
-async function rememberEnding(userId: string, accountId: number, ending: string) {
-  const own = await db.select().from(accounts).where(eq(accounts.userId, userId));
-  if (own.some((a) => a.cardEndings.includes(ending))) return;
-  const account = own.find((a) => a.id === accountId);
-  if (!account || account.type === "cash" || account.cardEndings.length >= 20) return;
+/** Con una terminacion ya identificada, sus cargos pendientes dejan de preguntar la tarjeta */
+export async function settlePendingEndings(userId: string, accountId: number, endings: string[]) {
+  if (endings.length === 0) return;
   await db
-    .update(accounts)
-    .set({ cardEndings: [...account.cardEndings, ending], updatedAt: new Date() })
-    .where(eq(accounts.id, accountId));
+    .update(expenseProposals)
+    .set({ accountId, accountMatch: "exact" })
+    .where(
+      and(
+        eq(expenseProposals.userId, userId),
+        eq(expenseProposals.status, "pending"),
+        ne(expenseProposals.accountMatch, "exact"),
+        inArray(expenseProposals.cardEnding, endings)
+      )
+    );
 }
 
-export type ApproveInput = { id: number; amount: number; accountId: number };
+/**
+ * Aprende de que tarjeta es una terminacion cuando el usuario aprueba el gasto.
+ * Si estaba en otra y la corrigio, se mueve a la que eligio.
+ */
+async function rememberEnding(userId: string, accountId: number, ending: string) {
+  const own = await db.select().from(accounts).where(eq(accounts.userId, userId));
+  const account = own.find((a) => a.id === accountId);
+  if (!account || account.type === "cash") return;
+  if (!account.cardEndings.includes(ending)) {
+    const owners = own.filter((a) => a.cardEndings.includes(ending));
+    // Dos bancos pueden repetir terminacion: ahi no se adivina
+    if (owners.length > 1 || account.cardEndings.length >= 20) return;
+    for (const owner of owners) {
+      await db
+        .update(accounts)
+        .set({ cardEndings: owner.cardEndings.filter((e) => e !== ending), updatedAt: new Date() })
+        .where(eq(accounts.id, owner.id));
+    }
+    await db
+      .update(accounts)
+      .set({ cardEndings: [...account.cardEndings, ending], updatedAt: new Date() })
+      .where(eq(accounts.id, accountId));
+  }
+  await settlePendingEndings(userId, accountId, [ending]);
+}
+
+export type ApproveInput = {
+  id: number;
+  /** Centavos */
+  amount: number;
+  accountId: number;
+  /** Cambios del usuario; si faltan se usa lo detectado */
+  merchant?: string;
+  date?: string;
+  categoryId?: number | null;
+};
 
 /** Crea el gasto de cada propuesta. `amount` en centavos: puede ser solo la parte del usuario */
 export async function approveProposals(
@@ -77,6 +116,11 @@ export async function approveProposals(
         .from(accounts)
         .where(and(eq(accounts.userId, userId), eq(accounts.isPlaceholder, false)))
     ).map((a) => a.id)
+  );
+  const ownCategories = new Set(
+    (
+      await db.select({ id: categories.id }).from(categories).where(eq(categories.userId, userId))
+    ).map((c) => c.id)
   );
   const approved: number[] = [];
   const failed: { id: number; error: string }[] = [];
@@ -109,8 +153,10 @@ export async function approveProposals(
       const result = await createExpense(userId, {
         amount: item.amount / 100,
         accountId: item.accountId,
-        date: claimed.date,
-        description: claimed.merchant,
+        // La propuesta conserva los datos del banco: con ellos se reconoce el cargo despues
+        date: item.date ?? claimed.date,
+        description: item.merchant ?? claimed.merchant,
+        categoryId: item.categoryId && ownCategories.has(item.categoryId) ? item.categoryId : null,
       });
       if ("id" in result) expenseId = result.id;
       else if (result.error) error = result.error;

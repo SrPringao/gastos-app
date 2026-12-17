@@ -19,19 +19,22 @@ self.addEventListener("push", (event) => {
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+// Con la app ya abierta, navigate() puede fallar (en iPhone es comun): entonces
+// se le pide a la pagina que cambie de seccion (components/pwa-service-worker.tsx).
+async function openUrl(url) {
+  const [client] = await clients.matchAll({ type: "window", includeUncontrolled: true });
+  if (!client) return clients.openWindow(url);
+  await client.focus().catch(() => {});
+  try {
+    if (await client.navigate(url)) return;
+  } catch {
+    // Sigue con el mensaje
+  }
+  client.postMessage({ type: "open-url", url });
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || "/";
-  event.waitUntil(
-    clients.matchAll({ type: "window", includeUncontrolled: true }).then((list) => {
-      for (const client of list) {
-        if ("focus" in client) {
-          client.focus();
-          if (client.navigate) return client.navigate(url);
-          return;
-        }
-      }
-      if (clients.openWindow) return clients.openWindow(url);
-    })
-  );
+  const url = new URL(event.notification.data?.url || "/", self.location.origin).href;
+  event.waitUntil(openUrl(url));
 });
