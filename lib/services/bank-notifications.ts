@@ -8,6 +8,7 @@ import {
   expenses,
   type BankNotification,
 } from "@/lib/db/schema";
+import { missingEntries, parseBackup } from "@/lib/bank-review/backup";
 import { rejectReason } from "@/lib/bank-review/filter";
 import {
   extractWithClaude,
@@ -45,15 +46,19 @@ export type SaveNotificationResult =
   | { stored: true }
   | { stored: false; reason: "empty" | "secret" | "no_amount" | "limit" };
 
-export async function saveBankNotification(
-  userId: string,
-  input: { app: string; title: string; body: string }
-): Promise<SaveNotificationResult> {
-  const n = {
+function cleanNotification(input: { app: string; title: string; body: string }) {
+  return {
     app: input.app.trim().slice(0, 80),
     title: input.title.trim().slice(0, 200),
     body: input.body.trim().slice(0, 600),
   };
+}
+
+export async function saveBankNotification(
+  userId: string,
+  input: { app: string; title: string; body: string }
+): Promise<SaveNotificationResult> {
+  const n = cleanNotification(input);
   const reason = rejectReason(n);
   if (reason) return { stored: false, reason };
 
@@ -65,6 +70,53 @@ export async function saveBankNotification(
 
   await db.insert(bankNotifications).values({ userId, ...n, receivedAt: new Date() });
   return { stored: true };
+}
+
+/** Cubre la noche anterior por si ese respaldo tampoco salio */
+const BACKUP_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Respaldo: recibe la nota completa y guarda solo los avisos recientes que no
+ * llegaron (por ejemplo, porque el Atajo se quedo sin internet).
+ */
+export async function saveBackup(
+  userId: string,
+  text: string
+): Promise<{ found: number; added: number }> {
+  const now = Date.now();
+  const recent = parseBackup(text).filter((e) => {
+    const age = now - e.receivedAt.getTime();
+    return age <= BACKUP_WINDOW_MS && age >= -5 * 60 * 1000;
+  });
+  const useful = recent
+    .map((e) => ({ ...cleanNotification(e), receivedAt: e.receivedAt }))
+    .filter((e) => rejectReason(e) === null);
+  if (useful.length === 0) return { found: recent.length, added: 0 };
+
+  const added = await db.transaction(async (tx) => {
+    // El mismo candado de la revision: ni dos respaldos ni una revision a la vez
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`bank-review:${userId}`}))`);
+    const saved = await tx
+      .select({
+        app: bankNotifications.app,
+        title: bankNotifications.title,
+        body: bankNotifications.body,
+        receivedAt: bankNotifications.receivedAt,
+      })
+      .from(bankNotifications)
+      .where(
+        and(
+          eq(bankNotifications.userId, userId),
+          gte(bankNotifications.receivedAt, new Date(now - BACKUP_WINDOW_MS - 60 * 60 * 1000))
+        )
+      );
+    const missing = missingEntries(useful, saved).slice(0, MAX_PER_RUN);
+    if (missing.length > 0) {
+      await tx.insert(bankNotifications).values(missing.map((m) => ({ userId, ...m })));
+    }
+    return missing.length;
+  });
+  return { found: recent.length, added };
 }
 
 // ---------------------------------------------------------------------------

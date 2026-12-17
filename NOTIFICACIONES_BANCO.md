@@ -26,6 +26,20 @@ Manda el texto tal cual, al momento de recibirlo: la hora la pone el servidor. P
 
 Responde `{ "success": true, "stored": true }`. Los códigos de autorización, los avisos vacíos y los que no traen un monto responden `stored: false` y no se guardan.
 
+## Respaldo
+
+Si el atajo se queda sin internet, ese aviso no llega. Para recuperarlo, el atajo guarda primero cada aviso en una nota y otra automatización manda la nota completa antes de las 23:59:
+
+`POST https://TU-DOMINIO/api/bank-notifications/backup` con los mismos encabezados y `{ "text": "contenido de la nota" }`
+
+Cada aviso de la nota va así, con App, Título, Cuerpo y Fecha de la notificación:
+
+```
+| App | [Título] | [Cuerpo] 15 nov 2026, 12:21 pm
+```
+
+Solo mira las últimas 48 horas y agrega lo que falte, así que se puede mandar varias veces. Responde `{ "success": true, "found": 12, "added": 1 }`; `found: 0` significa que no reconoció avisos recientes.
+
 ## Puesta en marcha
 
 1. Crear columnas y tablas en la base **antes** de desplegar: `npx tsx scripts/add-bank-notifications.ts` (usa `DATABASE_URL` de `.env.local`).
