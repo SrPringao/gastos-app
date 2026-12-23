@@ -1,8 +1,11 @@
+import { AdminTasks } from "@/components/admin/admin-tasks";
+import { canRunTasks, announcementRecipients } from "@/lib/services/admin-tasks";
 import { redirect } from "next/navigation";
 import { getUserWithAccess } from "@/lib/services/access";
 import { getUsersActivity } from "@/lib/services/admin";
 import { AdminUsersPanel } from "@/components/admin/admin-users-panel";
 
+export const maxDuration = 300;
 export const dynamic = "force-dynamic";
 
 export default async function AdminPage() {
@@ -11,6 +14,11 @@ export default async function AdminPage() {
   if (!admin) redirect("/");
 
   const users = await getUsersActivity();
+  const allowed = await canRunTasks(admin.id);
+  const subscribed = new Set(allowed ? await announcementRecipients() : []);
+  const recipients = users.filter(user => subscribed.has(user.id)).map(user => ({
+    id: user.id, label: user.email || user.displayName || "Usuario sin nombre",
+  }));
 
   return (
     <div className="mx-auto flex max-w-[1120px] flex-col gap-7 px-4 pt-6 pb-16 md:px-6 md:pt-10 lg:px-12">
@@ -24,6 +32,7 @@ export default async function AdminPage() {
         </p>
       </header>
 
+      {allowed && <AdminTasks recipients={recipients} currentId={admin.id} />}
       <AdminUsersPanel users={users} currentUserId={admin.id} />
     </div>
   );

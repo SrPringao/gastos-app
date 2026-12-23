@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { NotificationPreferences } from "@/lib/notification-preferences";
 
 const options = [
+  ["announcements", "Avisos de administración de ExpenseBro"],
   ["dailySummary", "Resumen diario de gastos"],
   ["daytimeReview", "Nuevos gastos detectados por IA durante el día"],
   ["closingReview", "Revisión nocturna de gastos"],

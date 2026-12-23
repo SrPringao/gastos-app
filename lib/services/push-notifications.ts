@@ -30,7 +30,7 @@ function hashEndpoint(endpoint: string): string {
   return createHash("sha256").update(endpoint).digest("hex");
 }
 
-function vapidConfigured(): boolean {
+export function vapidConfigured(): boolean {
   return Boolean(
     process.env.VAPID_SUBJECT &&
       process.env.VAPID_PUBLIC_KEY &&

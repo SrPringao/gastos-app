@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const notificationSchema = z.strictObject({
+  announcements: z.boolean().default(true),
   dailySummary: z.boolean(),
   daytimeReview: z.boolean(),
   closingReview: z.boolean(),
@@ -14,6 +15,7 @@ export const notificationSchema = z.strictObject({
 export type NotificationPreferences = z.infer<typeof notificationSchema>;
 
 export const defaultNotifications: NotificationPreferences = {
+  announcements: true,
   dailySummary: true,
   daytimeReview: false,
   closingReview: true,
