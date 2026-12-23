@@ -1,37 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { FormSection, GroupBox, SwitchRow } from "@/components/ui/eb/form-kit";
+import { showToast } from "@/components/ui/eb/toast";
 import type { NotificationPreferences } from "@/lib/notification-preferences";
 
-const options = [
-  ["announcements", "Avisos de administración de ExpenseBro"],
-  ["dailySummary", "Resumen diario de gastos"],
-  ["daytimeReview", "Nuevos gastos detectados por IA durante el día"],
-  ["closingReview", "Revisión nocturna de gastos"],
-  ["pendingReviews", "Gastos pendientes de aprobar a las 9 y 19 h"],
-  ["cardPayments", "Fechas de pago de tarjetas"],
-] as const;
+type Key = keyof NotificationPreferences;
+type Option = { key: Key; label: string; subtitle?: string };
 
-const timing = [
-  ["threeDays", "Tres días antes"],
-  ["tomorrow", "Un día antes"],
-  ["today", "El día del pago"],
-] as const;
+const EXPENSES: Option[] = [
+  { key: "dailySummary", label: "Resumen diario", subtitle: "El total de tus gastos, a las 22 h" },
+  { key: "daytimeReview", label: "Gastos nuevos durante el día", subtitle: "Cuando la IA detecta un movimiento" },
+  { key: "closingReview", label: "Revisión nocturna", subtitle: "Al cierre del día" },
+  { key: "pendingReviews", label: "Gastos por aprobar", subtitle: "A las 9 y 19 h" },
+];
+
+const CARDS: Option = { key: "cardPayments", label: "Fechas de pago" };
+const CARD_DAYS: Option[] = [
+  { key: "threeDays", label: "Tres días antes" },
+  { key: "tomorrow", label: "Un día antes" },
+  { key: "today", label: "El día del pago" },
+];
+
+const ADMIN: Option[] = [{ key: "announcements", label: "Avisos de administración" }];
 
 export function NotificationPreference({ initial }: { initial: NotificationPreferences }) {
-  const [prefs, setPrefs] = useState(initial);
-  const [status, setStatus] = useState("");
-  const [saving, setSaving] = useState(false);
   const router = useRouter();
+  const [prefs, setPrefs] = useState(initial);
+  // La API recibe el objeto completo: los cambios se guardan en fila, cada uno
+  // sobre lo ultimo confirmado, para que dos toques seguidos no se pisen.
+  const saved = useRef(initial);
+  const queue = useRef(Promise.resolve());
 
-  async function toggle(key: keyof NotificationPreferences) {
-    const next = { ...prefs, [key]: !prefs[key] };
-    setPrefs(next);
-    setSaving(true);
-    setStatus("Guardando…");
+  async function save(key: Key, value: boolean) {
+    const next = { ...saved.current, [key]: value };
     try {
       const response = await fetch("/api/preferences", {
         method: "PATCH",
@@ -39,24 +44,29 @@ export function NotificationPreference({ initial }: { initial: NotificationPrefe
         body: JSON.stringify({ notifications: next }),
       });
       if (!response.ok) throw new Error();
-      setStatus("Cambios guardados");
+      saved.current = next;
       router.refresh();
     } catch {
-      setPrefs(prefs);
-      setStatus("No se guardó el cambio. Inténtalo de nuevo.");
-    } finally {
-      setSaving(false);
+      setPrefs((current) => ({ ...current, [key]: saved.current[key] }));
+      showToast({ message: "No se guardó el cambio. Inténtalo de nuevo." });
     }
   }
 
-  function row([key, label]: readonly [keyof NotificationPreferences, string]) {
+  function toggle(key: Key, value: boolean) {
+    setPrefs((current) => ({ ...current, [key]: value }));
+    queue.current = queue.current.then(() => save(key, value));
+  }
+
+  function row({ key, label, subtitle }: Option) {
     return (
-      <label key={key} className="flex min-h-11 cursor-pointer items-center justify-between gap-4 py-2 text-sm">
-        {label}
-        <input type="checkbox" role="switch" checked={prefs[key]} disabled={saving}
-          onChange={() => toggle(key)}
-          className="bg-muted-foreground/40 checked:bg-primary h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full p-1 transition-colors before:block before:size-4 before:rounded-full before:bg-white before:transition-transform checked:before:translate-x-4 disabled:opacity-60" />
-      </label>
+      <SwitchRow
+        key={key}
+        id={`notification-${key}`}
+        label={label}
+        subtitle={subtitle}
+        checked={prefs[key]}
+        onChange={(value) => toggle(key, value)}
+      />
     );
   }
 
@@ -64,22 +74,33 @@ export function NotificationPreference({ initial }: { initial: NotificationPrefe
     <Card>
       <CardHeader>
         <CardTitle>Notificaciones</CardTitle>
-        <p className="text-muted-foreground text-sm">
-          Elige qué avisos recibir en tus dispositivos. La IA seguirá revisando los movimientos aunque silencies los avisos.
+        <p className="text-eb-text-tertiary text-[14px]">
+          Elige qué avisos recibir. La IA seguirá revisando los movimientos aunque silencies los avisos.
         </p>
-        <Link className="text-primary w-fit text-sm underline underline-offset-4" href="/configuracion/agregar-automatizacion">
+        <Link
+          className="eb-link flex min-h-11 w-fit items-center text-[15px] font-semibold"
+          href="/configuracion/agregar-automatizacion"
+        >
           Activar o probar en este dispositivo
         </Link>
       </CardHeader>
-      <CardContent>
-        <div className="divide-border divide-y">{options.map(row)}</div>
-        {prefs.cardPayments && (
-          <fieldset className="border-border mt-2 border-l-2 pl-4">
-            <legend className="text-muted-foreground text-xs">Avisarme a partir de las 8 h, hora de CDMX</legend>
-            {timing.map(row)}
-          </fieldset>
-        )}
-        <p className="text-muted-foreground mt-2 min-h-4 text-xs" role="status">{status}</p>
+      <CardContent className="flex flex-col gap-5">
+        <FormSection title="Gastos" variant="mobile">
+          <GroupBox variant="mobile">{EXPENSES.map(row)}</GroupBox>
+        </FormSection>
+        <FormSection
+          title="Pagos de tarjetas"
+          variant="mobile"
+          footer={prefs.cardPayments ? "Llegan a partir de las 8 h, hora de la Ciudad de México." : undefined}
+        >
+          <GroupBox variant="mobile">
+            {row(CARDS)}
+            {prefs.cardPayments && CARD_DAYS.map(row)}
+          </GroupBox>
+        </FormSection>
+        <FormSection title="ExpenseBro" variant="mobile">
+          <GroupBox variant="mobile">{ADMIN.map(row)}</GroupBox>
+        </FormSection>
       </CardContent>
     </Card>
   );

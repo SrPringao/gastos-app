@@ -26,14 +26,15 @@ export default async function AdminPage() {
         <div className="text-eb-text-tertiary text-[13px] font-semibold tracking-[0.04em] uppercase">
           Super admin
         </div>
-        <h1 className="eb-title">Usuarios</h1>
+        <h1 className="eb-title">Administración</h1>
         <p className="text-eb-text-tertiary text-[14px]">
-          Solo actividad: cuántos gastos registran y cuándo. Sin montos ni descripciones.
+          {allowed && "Tareas, avisos y actividad de los usuarios. "}
+          De cada usuario solo ves cuántos gastos registra y cuándo, sin montos ni descripciones.
         </p>
       </header>
 
-      {allowed && <AdminTasks recipients={recipients} currentId={admin.id} />}
       <AdminUsersPanel users={users} currentUserId={admin.id} />
+      {allowed && <AdminTasks recipients={recipients} currentId={admin.id} />}
     </div>
   );
 }
