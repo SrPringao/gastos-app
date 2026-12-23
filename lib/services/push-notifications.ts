@@ -1,10 +1,11 @@
+import { getUserPreferences } from "./preferences";
 import { createHash } from "crypto";
 import webpush, { WebPushError } from "web-push";
 import { and, desc, eq, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { pushSubscriptions, scheduledPush } from "@/lib/db/schema";
 import { formatCurrency, todayDateString } from "@/lib/utils/dates";
-import { getSpentOnDate, getTotalSpentThisMonth } from "@/lib/services/dashboard";
+import { getSpentOnDate } from "@/lib/services/dashboard";
 import { getMonthlyBudget } from "@/lib/services/monthly-budgets";
 
 export type SubscribeInput = {
@@ -239,6 +240,10 @@ export async function sendDailyExpenseSummaries(): Promise<{
   let skipped = 0;
 
   for (const row of subscribers) {
+    if (!(await getUserPreferences(row.userId)).notifications.dailySummary) {
+      skipped++;
+      continue;
+    }
     const { total, count } = await getSpentOnDate(row.userId, dateStr);
     if (count === 0) {
       skipped += 1;

@@ -5,6 +5,7 @@ import {
   date,
   decimal,
   integer,
+  jsonb,
   index,
   pgTable,
   primaryKey,
@@ -382,6 +383,7 @@ export const userPreferences = pgTable("user_preferences", {
     .notNull(),
   // Hrefs (en orden) de las secciones elegidas para la tab bar movil.
   // Null = usar el default (Inicio, Gastos, Cuentas, Configuracion).
+  notifications: jsonb("notifications").$type<import("@/lib/notification-preferences").NotificationPreferences>(),
   mobileNavItems: text("mobile_nav_items").array(),
   // Presupuesto por defecto (centavos): lo usan los meses sin presupuesto propio
   defaultBudget: integer("default_budget"),

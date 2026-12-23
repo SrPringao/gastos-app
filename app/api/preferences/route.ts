@@ -1,3 +1,4 @@
+import { notificationSchema, type NotificationPreferences } from "@/lib/notification-preferences";
 import { NextRequest, NextResponse } from "next/server";
 import { getUserPreferences, upsertUserPreferences } from "@/lib/services/preferences";
 import { getCurrentUserId } from "@/lib/auth";
@@ -31,11 +32,20 @@ export async function PATCH(request: NextRequest) {
 
     const body = await request.json();
     const updates: {
+      notifications?: NotificationPreferences;
       theme?: "dark" | "light";
       hideNetWorthAmounts?: boolean;
       mobileNavHrefs?: string[] | null;
       accountsView?: "balance" | "spent" | null;
     } = {};
+
+    if (body.notifications !== undefined) {
+      const parsed = notificationSchema.safeParse(body.notifications);
+      if (!parsed.success) {
+        return NextResponse.json({ error: "Preferencias de avisos inválidas" }, { status: 400 });
+      }
+      updates.notifications = parsed.data;
+    }
 
     if (body.accountsView !== undefined) {
       if (body.accountsView !== null && body.accountsView !== "balance" && body.accountsView !== "spent") {

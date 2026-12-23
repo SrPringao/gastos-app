@@ -1,4 +1,6 @@
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { defaultNotifications } from "@/lib/notification-preferences";
+import { getUserPreferences } from "./preferences";
 import { db } from "@/lib/db";
 import { accounts, pushSubscriptions } from "@/lib/db/schema";
 import { nextPaymentDate } from "@/lib/dashboard-metrics";
@@ -6,20 +8,22 @@ import { addDays, todayDateString } from "@/lib/utils/dates";
 import { sendScheduledPush } from "./push-notifications";
 
 const windows = [
-  { days: 0, label: "Hoy" },
-  { days: 1, label: "Mañana" },
-  { days: 3, label: "En 3 días" },
+  { days: 0, key: "today", label: "Hoy" },
+  { days: 1, key: "tomorrow", label: "Mañana" },
+  { days: 3, key: "threeDays", label: "En 3 días" },
 ] as const;
 
 type Card = Pick<typeof accounts.$inferSelect, "name" | "paymentDay" | "paidDueDate">;
 
-export function cardReminderBody(cards: Card[], today: string) {
+export function cardReminderBody(cards: Card[], today: string, prefs = defaultNotifications) {
+  if (!prefs.cardPayments) return "";
   const due = cards.map(card => ({
     name: card.name,
     date: card.paymentDay && nextPaymentDate(card.paymentDay, today, card.paidDueDate),
   }));
   const lines: string[] = [];
-  for (const { days, label } of windows) {
+  for (const { days, label, key } of windows) {
+    if (!prefs[key]) continue;
     const date = addDays(today, days);
     const names = due.filter(card => card.date === date).map(card => card.name);
     if (!names.length) continue;
@@ -47,7 +51,8 @@ export async function sendCardReminders(today = todayDateString()) {
   let failed = 0;
   for (const [userId, cards] of groups) {
     try {
-      const body = cardReminderBody(cards, today);
+      const { notifications } = await getUserPreferences(userId);
+      const body = cardReminderBody(cards, today, notifications);
       if (!body) continue;
       const result = await sendScheduledPush({
         userId, title: "Fechas de pago de tus tarjetas", body,

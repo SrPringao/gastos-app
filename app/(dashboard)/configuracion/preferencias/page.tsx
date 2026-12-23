@@ -1,4 +1,6 @@
 import { getCurrentUserId } from "@/lib/auth";
+import { NotificationPreference } from "@/components/preferences/notification-preference";
+import { getUserPreferences } from "@/lib/services/preferences";
 import { ThemePreference } from "@/components/preferences/theme-preference";
 import { MobileNavPreference } from "@/components/preferences/mobile-nav-preference";
 import { ContactsManager, type ManagedContact } from "@/components/preferences/contacts-manager";
@@ -12,9 +14,10 @@ export default async function PreferenciasPage() {
   const userId = await getCurrentUserId();
   if (!userId) redirect("/login");
 
-  const [contacts, entries] = await Promise.all([
+  const [contacts, entries, preferences] = await Promise.all([
     getContacts(userId, { includeArchived: true }),
     getNetWorthEntries(userId),
+    getUserPreferences(userId),
   ]);
   // Activas primero; archivadas al final
   const managed: ManagedContact[] = contacts
@@ -43,6 +46,7 @@ export default async function PreferenciasPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         <ThemePreference />
         <MobileNavPreference />
+        <NotificationPreference initial={preferences.notifications} />
         <ContactsManager contacts={managed} />
       </div>
     </div>

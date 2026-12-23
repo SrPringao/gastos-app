@@ -1,3 +1,4 @@
+import { defaultNotifications, type NotificationPreferences } from "@/lib/notification-preferences";
 import { db } from "@/lib/db";
 import { userPreferences } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
@@ -8,6 +9,7 @@ export type Theme = "dark" | "light";
 export type AccountsView = "balance" | "spent";
 
 export type UserPreferencesData = {
+  notifications: NotificationPreferences;
   theme: Theme;
   hideNetWorthAmounts: boolean;
   /** Hrefs (en orden) de las secciones elegidas para la tab bar movil; null = default */
@@ -16,7 +18,8 @@ export type UserPreferencesData = {
   accountsView: AccountsView | null;
 };
 
-const DEFAULT_PREFERENCES: UserPreferencesData = {
+export const DEFAULT_PREFERENCES: UserPreferencesData = {
+  notifications: defaultNotifications,
   theme: "dark",
   hideNetWorthAmounts: false,
   mobileNavHrefs: null,
@@ -36,6 +39,7 @@ export async function getUserPreferences(
   if (!row) return DEFAULT_PREFERENCES;
 
   return {
+    notifications: { ...defaultNotifications, ...row.notifications },
     theme: row.theme as Theme,
     hideNetWorthAmounts: row.hideNetWorthAmounts,
     mobileNavHrefs: row.mobileNavItems ?? null,
@@ -58,25 +62,11 @@ export async function upsertUserPreferences(
     ...(mobileNavHrefs !== undefined ? { mobileNavItems: mobileNavHrefs } : {}),
   };
 
-  const existing = await db
-    .select()
-    .from(userPreferences)
-    .where(eq(userPreferences.userId, userId))
-    .limit(1);
-
-  if (existing[0]) {
-    await db
-      .update(userPreferences)
-      .set({ ...dbUpdates, updatedAt: new Date() })
-      .where(eq(userPreferences.userId, userId));
-  } else {
-    await db.insert(userPreferences).values({
-      userId,
-      theme: DEFAULT_PREFERENCES.theme,
-      hideNetWorthAmounts: DEFAULT_PREFERENCES.hideNetWorthAmounts,
-      ...dbUpdates,
+  await db.insert(userPreferences).values({ userId, ...dbUpdates })
+    .onConflictDoUpdate({
+      target: userPreferences.userId,
+      set: { ...dbUpdates, updatedAt: new Date() },
     });
-  }
 
   return getUserPreferences(userId);
 }

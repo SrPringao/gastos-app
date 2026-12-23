@@ -4,7 +4,7 @@ import { PwaViewport } from "@/components/pwa-viewport";
 import { PwaServiceWorker } from "@/components/pwa-service-worker";
 import { PreferencesProvider } from "@/components/preferences-provider";
 import { getCurrentUserId } from "@/lib/auth";
-import { getUserPreferences } from "@/lib/services/preferences";
+import { DEFAULT_PREFERENCES, getUserPreferences } from "@/lib/services/preferences";
 import type { UserPreferencesData } from "@/lib/services/preferences";
 import "./globals.css";
 
@@ -77,7 +77,7 @@ export default async function RootLayout({
   const userId = await getCurrentUserId();
   const preferences: UserPreferencesData = userId
     ? await getUserPreferences(userId)
-    : { theme: "dark", hideNetWorthAmounts: false, mobileNavHrefs: null, accountsView: null };
+    : DEFAULT_PREFERENCES;
 
   return (
     <html

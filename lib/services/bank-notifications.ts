@@ -33,6 +33,8 @@ import {
   type KnownCharge,
   type NewProposal,
 } from "@/lib/bank-review/match";
+import { getUserPreferences } from "./preferences";
+import { countPendingProposals } from "./expense-proposals";
 import { sendScheduledPush } from "@/lib/services/push-notifications";
 import { addDays, localDateTime, todayDateString } from "@/lib/utils/dates";
 
@@ -227,7 +229,7 @@ async function readNotifications(
 export type ReviewReminder = "morning" | "evening";
 
 /** Mismo tag en los tres avisos: el nuevo reemplaza al anterior, no se acumulan */
-function notifyPendingReview(userId: string, count: number, moment: "ready" | ReviewReminder, day = todayDateString()) {
+function notifyPendingReview(userId: string, count: number, moment: "ready" | ReviewReminder, day = todayDateString(), event = `review-${moment}`) {
   const expenses = count === 1 ? "1 gasto" : `${count} gastos`;
   const text = {
     ready: {
@@ -243,7 +245,7 @@ function notifyPendingReview(userId: string, count: number, moment: "ready" | Re
       body: "Revísalos antes de que termine el día. Toca para verlos.",
     },
   }[moment];
-  return sendScheduledPush({ userId, ...text, url: "/por-revisar", tag: "bank-review" }, `review-${moment}`, day);
+  return sendScheduledPush({ userId, ...text, url: "/por-revisar", tag: "bank-review" }, event, day);
 }
 
 /** Recordatorio a quien todavia tiene cargos sin revisar */
@@ -258,6 +260,7 @@ export async function remindPendingReviews(
   let notified = 0;
   for (const { userId, count } of rows) {
     try {
+      if (!(await getUserPreferences(userId)).notifications.pendingReviews) continue;
       const result = await notifyPendingReview(userId, count, moment);
       if (result.sent > 0) notified += 1;
     } catch (error) {
@@ -501,6 +504,7 @@ async function notifyClosingReviews(reviewDate: string) {
     .having(sql`bool_or(${expenseProposals.reviewDate} = ${reviewDate})`);
   for (const { userId, count } of rows) {
     try {
+      if (!(await getUserPreferences(userId)).notifications.closingReview) continue;
       await notifyPendingReview(userId, count, "ready", reviewDate);
     } catch (error) {
       console.error("[bank-review] push:", error);
@@ -532,7 +536,21 @@ export async function runBankReview(
     const results = await Promise.allSettled(
       pendingUsers
         .slice(i, i + PARALLEL_USERS)
-        .map(({ userId }) => reviewUser(userId, { cutoff, reviewDate, extract: options.extract }))
+        .map(async ({ userId }) => {
+          const result = await reviewUser(userId, { cutoff, reviewDate, extract: options.extract });
+          if (options.daytime && result.proposals > 0) {
+            try {
+              if ((await getUserPreferences(userId)).notifications.daytimeReview) {
+                const count = await countPendingProposals(userId);
+                const slot = Math.floor(Number(local.time.slice(0, 2)) / 2);
+                if (count) await notifyPendingReview(userId, count, "ready", reviewDate, `day-${slot}`);
+              }
+            } catch (error) {
+              console.error("[bank-review-day] push:", error);
+            }
+          }
+          return result;
+        })
     );
     for (const r of results) {
       if (r.status === "fulfilled") proposals += r.value.proposals;
