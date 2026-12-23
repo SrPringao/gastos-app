@@ -1,20 +1,29 @@
 {
-  "crons": [
-    {
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "daily-summary": {
+      "schedule": "0 22 * * *",
+      "timezone": "America/Mexico_City",
       "path": "/api/cron/daily-summary",
-      "schedule": "0 4 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "bank-review": {
+      "schedule": "59 23 * * *",
+      "timezone": "America/Mexico_City",
       "path": "/api/cron/bank-review",
-      "schedule": "59 5 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "review-reminder-morning": {
+      "schedule": "0 9 * * *",
+      "timezone": "America/Mexico_City",
       "path": "/api/cron/review-reminder/morning",
-      "schedule": "0 15 * * *"
+      "requestMethod": "GET"
     },
-    {
+    "review-reminder-evening": {
+      "schedule": "0 19 * * *",
+      "timezone": "America/Mexico_City",
       "path": "/api/cron/review-reminder/evening",
-      "schedule": "0 1 * * *"
+      "requestMethod": "GET"
     }
-  ]
+  }
 }
