@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from "drizzle-orm";
-import { db } from "@/lib/db";
+import { db, withDbRetry } from "@/lib/db";
 import {
   accounts,
   bankNotifications,
@@ -70,13 +70,26 @@ export async function saveBankNotification(
   const reason = rejectReason(n);
   if (reason) return { stored: false, reason };
 
-  const pending = await db.$count(
-    bankNotifications,
-    and(eq(bankNotifications.userId, userId), eq(bankNotifications.status, "pending"))
+  const receivedAt = new Date();
+  // Reservar el ID antes de escribir permite repetir el INSERT aunque el
+  // primer intento siga en curso. PostgreSQL resuelve la carrera por clave primaria.
+  const [{ id, pending }] = await withDbRetry(() =>
+    db
+      .select({
+        id: sql<number>`nextval(pg_get_serial_sequence('bank_notifications', 'id'))::int`,
+        pending: sql<number>`count(*)::int`,
+      })
+      .from(bankNotifications)
+      .where(and(eq(bankNotifications.userId, userId), eq(bankNotifications.status, "pending")))
   );
   if (pending >= MAX_PENDING) return { stored: false, reason: "limit" };
 
-  await db.insert(bankNotifications).values({ userId, ...n, receivedAt: new Date() });
+  await withDbRetry(() =>
+    db
+      .insert(bankNotifications)
+      .values({ id, userId, ...n, receivedAt })
+      .onConflictDoNothing({ target: bankNotifications.id })
+  );
   return { stored: true };
 }
 

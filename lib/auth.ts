@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { auth } from "@/auth";
 import { validateApiToken } from "@/lib/api-tokens";
-import { db } from "@/lib/db";
+import { db, withDbRetry } from "@/lib/db";
 import { users } from "@/lib/db/schema";
 import { eq } from "drizzle-orm";
 
@@ -26,7 +26,8 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
   const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7) : null;
 
   if (token) {
-    const apiResult = await validateApiToken(token);
+    // Primera consulta de los Atajos: si la conexion murio, aqui se recupera
+    const apiResult = await withDbRetry(() => validateApiToken(token));
     if (apiResult) {
       const row = await db
         .select()
