@@ -33,8 +33,8 @@ import {
   type KnownCharge,
   type NewProposal,
 } from "@/lib/bank-review/match";
-import { sendToUser } from "@/lib/services/push-notifications";
-import { addDays, localDateTime } from "@/lib/utils/dates";
+import { sendScheduledPush } from "@/lib/services/push-notifications";
+import { addDays, localDateTime, todayDateString } from "@/lib/utils/dates";
 
 /** Notificaciones por llamada a la IA */
 const CHUNK = 60;
@@ -227,7 +227,7 @@ async function readNotifications(
 export type ReviewReminder = "morning" | "evening";
 
 /** Mismo tag en los tres avisos: el nuevo reemplaza al anterior, no se acumulan */
-function notifyPendingReview(userId: string, count: number, moment: "ready" | ReviewReminder) {
+function notifyPendingReview(userId: string, count: number, moment: "ready" | ReviewReminder, day = todayDateString()) {
   const expenses = count === 1 ? "1 gasto" : `${count} gastos`;
   const text = {
     ready: {
@@ -243,7 +243,7 @@ function notifyPendingReview(userId: string, count: number, moment: "ready" | Re
       body: "Revísalos antes de que termine el día. Toca para verlos.",
     },
   }[moment];
-  return sendToUser({ userId, ...text, url: "/por-revisar", tag: "bank-review" });
+  return sendScheduledPush({ userId, ...text, url: "/por-revisar", tag: "bank-review" }, `review-${moment}`, day);
 }
 
 /** Recordatorio a quien todavia tiene cargos sin revisar */
@@ -501,7 +501,7 @@ async function notifyClosingReviews(reviewDate: string) {
     .having(sql`bool_or(${expenseProposals.reviewDate} = ${reviewDate})`);
   for (const { userId, count } of rows) {
     try {
-      await notifyPendingReview(userId, count, "ready");
+      await notifyPendingReview(userId, count, "ready", reviewDate);
     } catch (error) {
       console.error("[bank-review] push:", error);
     }

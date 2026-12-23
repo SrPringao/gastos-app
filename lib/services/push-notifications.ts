@@ -1,8 +1,8 @@
 import { createHash } from "crypto";
 import webpush, { WebPushError } from "web-push";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { pushSubscriptions } from "@/lib/db/schema";
+import { pushSubscriptions, scheduledPush } from "@/lib/db/schema";
 import { formatCurrency, todayDateString } from "@/lib/utils/dates";
 import { getSpentOnDate, getTotalSpentThisMonth } from "@/lib/services/dashboard";
 import { getMonthlyBudget } from "@/lib/services/monthly-budgets";
@@ -205,6 +205,26 @@ export async function sendToUser(
   return { sent, failed };
 }
 
+/** Reserva atómica antes del envío. Si ningún dispositivo lo recibe se puede reintentar. */
+export async function sendScheduledPush(params: SendToUserParams, event: string, sentOn: string) {
+  const { userId } = params;
+  const [claim] = await db.insert(scheduledPush).values({ userId, event, sentOn })
+    .onConflictDoUpdate({
+      target: [scheduledPush.userId, scheduledPush.event],
+      set: { sentOn },
+      setWhere: lt(scheduledPush.sentOn, sentOn),
+    }).returning();
+  if (!claim) return { sent: 0, failed: 0 };
+
+  const result = await sendToUser(params);
+  if (!result.sent) {
+    await db.delete(scheduledPush).where(and(
+      eq(scheduledPush.userId, userId), eq(scheduledPush.event, event), eq(scheduledPush.sentOn, sentOn)
+    ));
+  }
+  return result;
+}
+
 export async function sendDailyExpenseSummaries(): Promise<{
   users: number;
   notified: number;
@@ -227,13 +247,13 @@ export async function sendDailyExpenseSummaries(): Promise<{
 
     const title = count === 1 ? "1 gasto hoy" : `${count} gastos hoy`;
     const body = `Registraste ${formatCurrency(total)}`;
-    const result = await sendToUser({
+    const result = await sendScheduledPush({
       userId: row.userId,
       title,
       body,
       url: "/gastos",
       tag: `daily-summary-${dateStr}`,
-    });
+    }, "daily-summary", dateStr);
     if (result.sent > 0) notified += 1;
     else skipped += 1;
   }

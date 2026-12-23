@@ -7,6 +7,7 @@ import {
   integer,
   index,
   pgTable,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -565,3 +566,10 @@ export type UserPreferences = InferSelectModel<typeof userPreferences>;
 export type NewUserPreferences = InferInsertModel<typeof userPreferences>;
 export type BankNotification = InferSelectModel<typeof bankNotifications>;
 export type ExpenseProposal = InferSelectModel<typeof expenseProposals>;
+
+// Una sola marca por usuario y tipo de aviso, incluso con entregas simultáneas.
+export const scheduledPush = pgTable("scheduled_push", {
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  sentOn: date("sent_on", { mode: "string" }).notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.event] })]);

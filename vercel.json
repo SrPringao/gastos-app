@@ -29,10 +29,23 @@
       "schedule": "0 10-22/2 * * *",
       "timezone": "America/Mexico_City",
       "function": "api/bank-review-day"
+    },
+    "card-payments": {
+      "schedule": "0 8 * * *",
+      "timezone": "America/Mexico_City",
+      "function": "api/card-payments"
     }
   },
   "functions": {
     "api/bank-review-day.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    },
+    "api/card-payments.ts": {
       "maxDuration": 300,
       "experimentalTriggers": [
         {
