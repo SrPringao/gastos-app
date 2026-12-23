@@ -24,6 +24,21 @@
       "timezone": "America/Mexico_City",
       "path": "/api/cron/review-reminder/evening",
       "requestMethod": "GET"
+    },
+    "bank-review-day": {
+      "schedule": "0 10-22/2 * * *",
+      "timezone": "America/Mexico_City",
+      "function": "api/bank-review-day"
+    }
+  },
+  "functions": {
+    "api/bank-review-day.ts": {
+      "maxDuration": 300,
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
     }
   }
 }

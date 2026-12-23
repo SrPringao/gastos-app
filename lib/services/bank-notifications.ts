@@ -33,13 +33,12 @@ import {
   type KnownCharge,
   type NewProposal,
 } from "@/lib/bank-review/match";
-import { countPendingProposals } from "@/lib/services/expense-proposals";
 import { sendToUser } from "@/lib/services/push-notifications";
 import { addDays, localDateTime } from "@/lib/utils/dates";
 
 /** Notificaciones por llamada a la IA */
 const CHUNK = 60;
-/** Tope por usuario y noche: acota el costo si un atajo se vuelve loco */
+/** Tope por usuario y corrida: acota el costo si un atajo se vuelve loco */
 const MAX_PER_RUN = 600;
 const MAX_PENDING = 2000;
 const MAX_ATTEMPTS = 3;
@@ -484,31 +483,43 @@ export async function reviewUser(
     return ids.size;
   });
 
-  if (created > 0) {
+  return { proposals: created };
+}
+
+export function reviewDateFor(now: Date): string {
+  const local = localDateTime(now);
+  return local.time < "10:00" ? addDays(local.date, -1) : local.date;
+}
+
+// Incluye propuestas diurnas aún pendientes aunque al cierre no lleguen más avisos.
+async function notifyClosingReviews(reviewDate: string) {
+  const rows = await db
+    .select({ userId: expenseProposals.userId, count: sql<number>`count(*)::int` })
+    .from(expenseProposals)
+    .where(eq(expenseProposals.status, "pending"))
+    .groupBy(expenseProposals.userId)
+    .having(sql`bool_or(${expenseProposals.reviewDate} = ${reviewDate})`);
+  for (const { userId, count } of rows) {
     try {
-      await notifyPendingReview(userId, await countPendingProposals(userId), "ready");
+      await notifyPendingReview(userId, count, "ready");
     } catch (error) {
       console.error("[bank-review] push:", error);
     }
   }
-  return { proposals: created };
 }
 
-/**
- * Dia que cierra una corrida. Esta programada a las 23:59 de Mexico, pero el
- * cron puede atrasarse: pasada la medianoche sigue siendo el dia anterior.
- */
-export function reviewDateFor(now: Date): string {
-  const local = localDateTime(now);
-  return local.time < "12:00" ? addDays(local.date, -1) : local.date;
-}
-
-/** Una revision por usuario con notificaciones pendientes, hasta este momento */
 export async function runBankReview(
-  options: { extract?: Extractor } = {}
+  options: { extract?: Extractor; daytime?: boolean } = {}
 ): Promise<{ users: number; proposals: number; failed: number }> {
   const cutoff = new Date();
-  const reviewDate = reviewDateFor(cutoff);
+  const local = localDateTime(cutoff);
+  const reviewDate = options.daytime ? local.date : reviewDateFor(cutoff);
+  if (reviewDate !== local.date) {
+    // Si el cierre llega después de medianoche, deja los avisos nuevos para hoy.
+    const [hours, minutes] = local.time.split(":").map(Number);
+    cutoff.setUTCSeconds(0, 0);
+    cutoff.setUTCMinutes(cutoff.getUTCMinutes() - hours * 60 - minutes);
+  }
 
   const pendingUsers = await db
     .selectDistinct({ userId: bankNotifications.userId })
@@ -526,7 +537,7 @@ export async function runBankReview(
     for (const r of results) {
       if (r.status === "fulfilled") proposals += r.value.proposals;
       else {
-        // Sus notificaciones siguen pendientes: se retoman la siguiente noche
+        // Sus notificaciones siguen pendientes: se retoman en la siguiente revisión
         failed += 1;
         console.error("[bank-review] usuario sin revisar:", r.reason);
       }
@@ -541,5 +552,6 @@ export async function runBankReview(
         lt(bankNotifications.receivedAt, new Date(Date.now() - RETENTION_DAYS * 86_400_000))
       )
     );
+  if (!options.daytime) await notifyClosingReviews(reviewDate);
   return { users: pendingUsers.length, proposals, failed };
 }

@@ -5,7 +5,8 @@ Detecta los cargos que no entraron con el atajo de Apple Pay y los propone en **
 ```
 Notificación del banco o de Wallet
   -> Atajo: POST /api/bank-notifications
-  -> 23:59 (México): /api/cron/bank-review
+  -> Cada dos horas de 10:00 a 22:00 (México): bank-review-day
+  -> Cierre a las 23:59 (México): /api/cron/bank-review
        Haiku separa las compras y lee comercio, monto y tarjeta
        El código asigna la cuenta y descarta lo ya registrado
   -> Push -> /por-revisar: editar, agregar o rechazar
@@ -61,4 +62,4 @@ curl -H "Authorization: Bearer $CRON_SECRET" "https://TU-DOMINIO/api/cron/bank-r
 - Al aprobar un gasto, su terminación queda guardada en la tarjeta elegida, y los pendientes con la misma terminación se asignan solos.
 - Categoría: la que el usuario ya usó con ese comercio, una de las suyas que sugiera la IA, o una principal (`lib/category-catalog.ts`). Las nuevas se crean hasta que aprueba el gasto.
 
-Las notificaciones que no son compras se borran al revisarlas; las demás, a los 45 días. Si la IA falla, quedan pendientes para la siguiente noche.
+Las notificaciones que no son compras se borran al revisarlas; las demás, a los 45 días. Si la IA falla, quedan pendientes para la siguiente revisión.
