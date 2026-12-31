@@ -12,6 +12,8 @@ CREATE TABLE IF NOT EXISTS merchant_rules (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS merchant_rules_user_key_unique ON merchant_rules (user_id, key);
 
+ALTER TABLE merchant_rules ADD COLUMN IF NOT EXISTS allow_mixed boolean NOT NULL DEFAULT false;
+
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS display_name text;
 ALTER TABLE expenses ADD COLUMN IF NOT EXISTS is_subscription boolean NOT NULL DEFAULT false;
 ALTER TABLE user_preferences ADD COLUMN IF NOT EXISTS subscriptions_in_total boolean NOT NULL DEFAULT true;

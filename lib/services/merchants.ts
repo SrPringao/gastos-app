@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { accounts, categories, expenses, merchantRules, userPreferences } from "@/lib/db/schema";
 import { MAIN_CATEGORIES, findCategory } from "@/lib/category-catalog";
@@ -42,16 +42,31 @@ export async function countedExpensesFilter(userId: string): Promise<SQL | undef
 // ---------------------------------------------------------------------------
 
 /**
- * Copia lo aprendido a los gastos: nombre limpio, categoria solo si el gasto
- * no tiene, y si es suscripcion confirmada. `where` acota a ciertos gastos.
+ * Marca del comercio: el nombre limpio sin lo que va entre parentesis
+ * ("Anthropic (Claude)" -> "anthropic"); sin nombre limpio, la clave. Las
+ * decisiones del usuario valen para todas las variantes de una marca.
  */
-async function applyRules(userId: string, where?: { keys?: string[]; expenseId?: number }) {
+const BRAND_SQL = (alias: string) =>
+  sql.raw(`lower(btrim(regexp_replace(coalesce(${alias}.display_name, ${alias}.key), '\\s*\\(.*\\)\\s*', '', 'g')))`);
+
+/**
+ * Copia lo aprendido a los gastos: nombre limpio, categoria y si es
+ * suscripcion confirmada. La categoria solo llena gastos sin categoria, salvo
+ * con `overwrite`: una decision explicita del usuario para toda la marca.
+ */
+async function applyRules(
+  userId: string,
+  where?: { keys?: string[]; expenseId?: number; overwrite?: boolean }
+) {
   const keyFilter = where?.keys?.length ? sql`AND r.key IN ${where.keys}` : sql``;
   const idFilter = where?.expenseId ? sql`AND e.id = ${where.expenseId}` : sql``;
+  const category = where?.overwrite
+    ? sql`COALESCE(r.category_id, e.category_id)`
+    : sql`COALESCE(e.category_id, r.category_id)`;
   await db.execute(sql`
     UPDATE expenses e SET
       display_name = r.display_name,
-      category_id = COALESCE(e.category_id, r.category_id),
+      category_id = ${category},
       is_subscription = COALESCE(r.subscription = 'yes', false)
     FROM merchant_rules r
     WHERE e.user_id = ${userId}
@@ -59,6 +74,34 @@ async function applyRules(userId: string, where?: { keys?: string[]; expenseId?:
       AND r.key = lower(regexp_replace(btrim(e.description), '\\s+', ' ', 'g'))
       ${keyFilter} ${idFilter}
   `);
+}
+
+/** Claves de todas las variantes de las marcas de `keys` (incluidas ellas) */
+async function brandKeys(userId: string, keys: string[]): Promise<string[]> {
+  if (!keys.length) return [];
+  const rows = await db.execute<{ key: string }>(sql`
+    SELECT DISTINCT r2.key FROM merchant_rules r1
+    JOIN merchant_rules r2 ON r2.user_id = r1.user_id AND ${BRAND_SQL("r2")} = ${BRAND_SQL("r1")}
+    WHERE r1.user_id = ${userId} AND r1.key IN ${keys}
+  `);
+  const found = [...rows].map((r) => r.key);
+  return [...new Set([...keys, ...found])];
+}
+
+/** Una categoria para toda la marca; con `overwrite` tambien en gastos ya categorizados */
+async function setBrandCategory(userId: string, keys: string[], categoryId: number, overwrite: boolean) {
+  const all = await brandKeys(userId, keys);
+  await db
+    .update(merchantRules)
+    .set({ categoryId, suggestedCategory: null, allowMixed: false, updatedAt: new Date() })
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, all)));
+  await applyRules(userId, { keys: all, overwrite });
+  return all;
+}
+
+/** Misma regla que BRAND_SQL, en JS */
+function brandOf(name: string) {
+  return name.toLowerCase().replace(/\s*\(.*\)\s*/g, "").trim();
 }
 
 /** Gasto nuevo: se aplica al instante lo que ya se sabe de su comercio */
@@ -71,21 +114,54 @@ export async function applyRulesToExpense(userId: string, expenseId: number) {
   return { isSubscription: row?.isSubscription ?? false };
 }
 
+export type BrandCategoryOffer = { name: string; count: number };
+
 /**
- * El usuario eligio una categoria para un comercio: es la que se usa desde
- * ahora para los gastos sin categoria de ese comercio.
+ * El usuario eligio una categoria para un gasto: vale para toda la marca
+ * desde ahora y llena sus gastos sin categoria. Los que ya tienen otra no se
+ * tocan; se devuelve cuantos son para ofrecer aplicarla tambien a ellos.
  */
-export async function learnCategory(userId: string, description: string | null, categoryId: number) {
+export async function learnCategory(
+  userId: string,
+  description: string | null,
+  categoryId: number
+): Promise<BrandCategoryOffer | null> {
   const key = merchantKey(description);
-  if (!key) return;
+  if (!key) return null;
   await db
     .insert(merchantRules)
     .values({ userId, key, categoryId })
-    .onConflictDoUpdate({
-      target: [merchantRules.userId, merchantRules.key],
-      set: { categoryId, suggestedCategory: null, updatedAt: new Date() },
-    });
-  await applyRules(userId, { keys: [key] });
+    .onConflictDoNothing({ target: [merchantRules.userId, merchantRules.key] });
+  const keys = await setBrandCategory(userId, [key], categoryId, false);
+
+  const [row] = await db
+    .select({
+      count: sql<number>`count(*)::int`,
+      name: sql<string | null>`max(${expenses.displayName})`,
+    })
+    .from(expenses)
+    .where(
+      and(
+        eq(expenses.userId, userId),
+        sql`${MERCHANT_KEY_SQL} IN ${keys}`,
+        isNotNull(expenses.categoryId),
+        sql`${expenses.categoryId} <> ${categoryId}`
+      )
+    );
+  if (!row?.count) return null;
+  return { name: cleanMerchantName(row.name ?? description).name, count: row.count };
+}
+
+/** "Aplicar a los otros N": la categoria del gasto pasa a todos los de su marca */
+export async function applyExpenseCategoryToBrand(userId: string, expenseId: number) {
+  const [expense] = await db
+    .select({ description: expenses.description, categoryId: expenses.categoryId })
+    .from(expenses)
+    .where(and(eq(expenses.id, expenseId), eq(expenses.userId, userId)));
+  const key = merchantKey(expense?.description);
+  if (!expense?.categoryId || !key) return { error: "El gasto no tiene categoría" };
+  await setBrandCategory(userId, [key], expense.categoryId, true);
+  return { success: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -151,9 +227,31 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
     .select({ id: categories.id, name: categories.name })
     .from(categories)
     .where(eq(categories.userId, userId));
-  const touched: string[] = [];
   let classified = 0;
   let suggested = 0;
+
+  // Decisiones ya tomadas por marca: una variante nueva las hereda
+  const known = await db
+    .select({
+      displayName: merchantRules.displayName,
+      key: merchantRules.key,
+      categoryId: merchantRules.categoryId,
+      subscription: merchantRules.subscription,
+      updatedAt: merchantRules.updatedAt,
+    })
+    .from(merchantRules)
+    .where(eq(merchantRules.userId, userId))
+    .orderBy(desc(merchantRules.updatedAt));
+  const brands = new Map<string, { categoryId: number | null; subscription: "yes" | "no" | null }>();
+  for (const rule of known) {
+    const brand = brandOf(rule.displayName ?? rule.key);
+    const entry = brands.get(brand) ?? { categoryId: null, subscription: null };
+    entry.categoryId ??= rule.categoryId;
+    if (!entry.subscription && (rule.subscription === "yes" || rule.subscription === "no")) {
+      entry.subscription = rule.subscription;
+    }
+    brands.set(brand, entry);
+  }
 
   // Ya revisados: solo se vuelve a mirar si empezaron a cobrarse cada mes
   for (const m of merchants.filter((m) => m.reviewed && m.subscription === null)) {
@@ -194,12 +292,19 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
       const r = byKey.get(m.key);
       if (!r) continue; // Sin respuesta: se reintenta en la siguiente corrida
       const own = findCategory(userCategories, r.category);
-      // Lo que eligio el usuario gana a lo que diga la IA
-      const categoryId = m.ruleCategoryId ?? m.usualCategoryId ?? own?.id ?? null;
-      const main = findCategory(MAIN_CATEGORIES.map((name) => ({ name })), r.category);
-      const suggestedCategory = categoryId === null && main ? main.name : null;
-      const subscription = m.subscription ?? (r.subscription || isMonthlyCharge(m.charges) ? "suggested" : null);
       const displayName = r.displayName?.trim().slice(0, 80) || null;
+      const brand = brands.get(brandOf(displayName ?? m.key));
+      // Lo que eligio el usuario (en este comercio o en su marca) gana a la IA
+      const categoryId = m.ruleCategoryId ?? brand?.categoryId ?? m.usualCategoryId ?? own?.id ?? null;
+      // La IA eligio una categoria principal que el usuario no tiene: se sugiere
+      // crearla aunque el comercio ya tenga una. Mientras no acepte, sus
+      // gastos siguen en la que tenian (categoryId no cambia).
+      const main = own ? undefined : findCategory(MAIN_CATEGORIES.map((name) => ({ name })), r.category);
+      const suggestedCategory = main && !findCategory(userCategories, main.name) ? main.name : null;
+      const subscription =
+        m.subscription ??
+        brand?.subscription ??
+        (r.subscription || isMonthlyCharge(m.charges) ? "suggested" : null);
 
       await db
         .insert(merchantRules)
@@ -208,7 +313,6 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
           target: [merchantRules.userId, merchantRules.key],
           set: { displayName, categoryId, suggestedCategory, subscription, reviewedAt: new Date(), updatedAt: new Date() },
         });
-      touched.push(m.key);
       classified++;
       if (subscription === "suggested" && m.subscription === null) suggested++;
     }
@@ -340,7 +444,7 @@ function readableName(name: string) {
 
 export async function getMerchantSuggestions(userId: string) {
   const [categoryRows, subscriptionRows] = await Promise.all([
-    ruleStats(userId, and(isNotNull(merchantRules.suggestedCategory), isNull(merchantRules.categoryId))!),
+    ruleStats(userId, isNotNull(merchantRules.suggestedCategory)),
     ruleStats(userId, eq(merchantRules.subscription, "suggested")),
   ]);
   const charges = await chargesByRule(
@@ -395,12 +499,131 @@ export async function getMerchantSuggestions(userId: string) {
   return {
     categories: [...byCategory.values()].sort((a, b) => b.expenses - a.expenses),
     subscriptions: subscriptions.sort((a, b) => b.lastDate.localeCompare(a.lastDate)),
+    unify: await getUnifySuggestions(userId),
   };
 }
 
 export async function countMerchantSuggestions(userId: string) {
-  const { categories: c, subscriptions: s } = await getMerchantSuggestions(userId);
-  return c.length + s.length;
+  const { categories: c, subscriptions: s, unify: u } = await getMerchantSuggestions(userId);
+  return c.length + s.length + u.length;
+}
+
+export type UnifySuggestion = {
+  /** Clave de una variante: identifica la marca en la API */
+  key: string;
+  name: string;
+  categoryName: string;
+  total: number;
+  /** Gastos de la marca en otra categoria (o sin categoria) */
+  mismatched: number;
+  otherCategories: string[];
+};
+
+/**
+ * Marcas con gastos repartidos en varias categorias: se propone pasarlos
+ * todos a la decision mas reciente de la marca.
+ */
+async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
+  const rows = await db.execute<{
+    key: string;
+    brand: string;
+    name: string;
+    rule_category: number | null;
+    updated_at: string;
+    allow_mixed: boolean;
+    expense_category: number | null;
+    expense_category_name: string | null;
+    count: number;
+  }>(sql`
+    SELECT r.key, ${BRAND_SQL("r")} AS brand, coalesce(r.display_name, min(e.description)) AS name,
+      r.category_id AS rule_category, r.updated_at, r.allow_mixed,
+      e.category_id AS expense_category, max(c.name) AS expense_category_name, count(*)::int AS count
+    FROM merchant_rules r
+    JOIN expenses e ON e.user_id = r.user_id
+      AND lower(regexp_replace(btrim(e.description), '\\s+', ' ', 'g')) = r.key
+    LEFT JOIN categories c ON c.id = e.category_id
+    WHERE r.user_id = ${userId}
+    GROUP BY r.id, e.category_id
+  `);
+
+  type Brand = {
+    key: string;
+    name: string;
+    target: number | null;
+    targetAt: string;
+    allowMixed: boolean;
+    counts: Map<number | null, { name: string | null; count: number }>;
+  };
+  const byBrand = new Map<string, Brand>();
+  for (const row of rows) {
+    const brand = byBrand.get(row.brand) ?? {
+      key: row.key,
+      name: cleanMerchantName(row.name).name,
+      target: null,
+      targetAt: "",
+      allowMixed: false,
+      counts: new Map(),
+    };
+    // La decision mas reciente de la marca es la categoria objetivo
+    if (row.rule_category !== null && String(row.updated_at) > brand.targetAt) {
+      brand.target = Number(row.rule_category);
+      brand.targetAt = String(row.updated_at);
+    }
+    brand.allowMixed ||= row.allow_mixed;
+    const id = row.expense_category === null ? null : Number(row.expense_category);
+    const entry = brand.counts.get(id) ?? { name: row.expense_category_name, count: 0 };
+    entry.count += Number(row.count);
+    brand.counts.set(id, entry);
+    byBrand.set(row.brand, brand);
+  }
+
+  const names = new Map(
+    (await db.select({ id: categories.id, name: categories.name }).from(categories).where(eq(categories.userId, userId))).map(
+      (c) => [c.id, c.name]
+    )
+  );
+  const suggestions: UnifySuggestion[] = [];
+  for (const brand of byBrand.values()) {
+    if (brand.target === null || brand.allowMixed || !names.has(brand.target)) continue;
+    const inTarget = brand.counts.get(brand.target)?.count ?? 0;
+    const others = [...brand.counts.entries()].filter(([id]) => id !== brand.target);
+    const mismatched = others.reduce((sum, [, v]) => sum + v.count, 0);
+    // Solo si hay gastos con otra categoria: los vacios se llenan solos
+    if (!others.some(([id]) => id !== null)) continue;
+    suggestions.push({
+      key: brand.key,
+      name: brand.name,
+      categoryName: names.get(brand.target)!,
+      total: mismatched + inTarget,
+      mismatched,
+      otherCategories: others.map(([, v]) => v.name ?? "Sin categoría"),
+    });
+  }
+  return suggestions.sort((a, b) => b.mismatched - a.mismatched);
+}
+
+/** Unificar: todos los gastos de la marca pasan a su categoria mas reciente */
+export async function unifyBrand(userId: string, key: string) {
+  const keys = await brandKeys(userId, [key]);
+  const [latest] = await db
+    .select({ categoryId: merchantRules.categoryId })
+    .from(merchantRules)
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, keys), isNotNull(merchantRules.categoryId)))
+    .orderBy(desc(merchantRules.updatedAt))
+    .limit(1);
+  if (!latest?.categoryId) return { error: "No se encontró la categoría" };
+  await setBrandCategory(userId, keys, latest.categoryId, true);
+  return { success: true };
+}
+
+/** "Dejar así": la marca puede tener gastos en varias categorias */
+export async function allowMixedBrand(userId: string, key: string) {
+  const keys = await brandKeys(userId, [key]);
+  await db
+    .update(merchantRules)
+    .set({ allowMixed: true })
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, keys)));
+  return { success: true };
 }
 
 /** Crea la categoria sugerida (o usa la que ya exista) y la asigna a sus comercios */
@@ -415,31 +638,62 @@ export async function acceptCategorySuggestion(userId: string, name: string) {
     (await db.insert(categories).values({ userId, name }).returning({ id: categories.id }))[0].id;
 
   const rules = await db
-    .update(merchantRules)
-    .set({ categoryId, suggestedCategory: null, updatedAt: new Date() })
-    .where(and(eq(merchantRules.userId, userId), eq(merchantRules.suggestedCategory, name)))
-    .returning({ key: merchantRules.key });
-  if (rules.length) await applyRules(userId, { keys: rules.map((r) => r.key) });
+    .select({ key: merchantRules.key })
+    .from(merchantRules)
+    .where(and(eq(merchantRules.userId, userId), eq(merchantRules.suggestedCategory, name)));
+  // Decision explicita: toda la marca, tambien los gastos que ya tenian otra categoria
+  if (rules.length) await setBrandCategory(userId, rules.map((r) => r.key), categoryId, true);
   return { success: true, categoryId };
 }
 
+/**
+ * "Ahora no": la sugerencia desaparece y los gastos nuevos de esos comercios
+ * siguen entrando con la categoria que el usuario ya usaba para su marca.
+ */
 export async function dismissCategorySuggestion(userId: string, name: string) {
+  const rules = await db
+    .select({ key: merchantRules.key, categoryId: merchantRules.categoryId })
+    .from(merchantRules)
+    .where(and(eq(merchantRules.userId, userId), eq(merchantRules.suggestedCategory, name)));
   await db
     .update(merchantRules)
     .set({ suggestedCategory: null, updatedAt: new Date() })
     .where(and(eq(merchantRules.userId, userId), eq(merchantRules.suggestedCategory, name)));
+
+  for (const rule of rules.filter((r) => r.categoryId === null)) {
+    // La categoria mas usada en los gastos de la marca
+    const keys = await brandKeys(userId, [rule.key]);
+    const [usual] = await db
+      .select({ categoryId: expenses.categoryId })
+      .from(expenses)
+      .where(and(eq(expenses.userId, userId), sql`${MERCHANT_KEY_SQL} IN ${keys}`, isNotNull(expenses.categoryId)))
+      .groupBy(expenses.categoryId)
+      .orderBy(desc(sql`count(*)`))
+      .limit(1);
+    if (!usual?.categoryId) continue;
+    await db
+      .update(merchantRules)
+      .set({ categoryId: usual.categoryId })
+      .where(and(eq(merchantRules.userId, userId), eq(merchantRules.key, rule.key)));
+    await applyRules(userId, { keys: [rule.key] });
+  }
   return { success: true };
 }
 
 /** Confirma o descarta una suscripcion; aplica a todos los cargos de esos comercios */
 export async function setSubscription(userId: string, ruleIds: number[], value: "yes" | "no") {
   const rules = await db
+    .select({ key: merchantRules.key })
+    .from(merchantRules)
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.id, ruleIds)));
+  if (!rules.length) return { error: "No se encontró el comercio" };
+  // Todas las variantes de la marca
+  const keys = await brandKeys(userId, rules.map((r) => r.key));
+  await db
     .update(merchantRules)
     .set({ subscription: value, updatedAt: new Date() })
-    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.id, ruleIds)))
-    .returning({ key: merchantRules.key });
-  if (!rules.length) return { error: "No se encontró el comercio" };
-  await applyRules(userId, { keys: rules.map((r) => r.key) });
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, keys)));
+  await applyRules(userId, { keys });
   return { success: true };
 }
 

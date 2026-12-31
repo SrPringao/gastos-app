@@ -3,9 +3,12 @@ import { z } from "zod";
 import { getCurrentUserId } from "@/lib/auth";
 import {
   acceptCategorySuggestion,
+  allowMixedBrand,
+  applyExpenseCategoryToBrand,
   dismissCategorySuggestion,
   getMerchantSuggestions,
   setSubscription,
+  unifyBrand,
 } from "@/lib/services/merchants";
 
 const schema = z.discriminatedUnion("action", [
@@ -16,6 +19,9 @@ const schema = z.discriminatedUnion("action", [
     ruleIds: z.array(z.number().int().positive()).min(1).max(50),
     value: z.enum(["yes", "no"]),
   }),
+  z.strictObject({ action: z.literal("unify"), key: z.string().min(1).max(300) }),
+  z.strictObject({ action: z.literal("allow-mixed"), key: z.string().min(1).max(300) }),
+  z.strictObject({ action: z.literal("apply-to-brand"), expenseId: z.number().int().positive() }),
 ]);
 
 export async function GET() {
@@ -33,12 +39,22 @@ export async function POST(request: NextRequest) {
   const input = parsed.data;
 
   try {
-    const result =
-      input.action === "create-category"
-        ? await acceptCategorySuggestion(userId, input.name)
-        : input.action === "dismiss-category"
-          ? await dismissCategorySuggestion(userId, input.name)
-          : await setSubscription(userId, input.ruleIds, input.value);
+    const result = await (() => {
+      switch (input.action) {
+        case "create-category":
+          return acceptCategorySuggestion(userId, input.name);
+        case "dismiss-category":
+          return dismissCategorySuggestion(userId, input.name);
+        case "subscription":
+          return setSubscription(userId, input.ruleIds, input.value);
+        case "unify":
+          return unifyBrand(userId, input.key);
+        case "allow-mixed":
+          return allowMixedBrand(userId, input.key);
+        case "apply-to-brand":
+          return applyExpenseCategoryToBrand(userId, input.expenseId);
+      }
+    })();
     if ("error" in result) return NextResponse.json(result, { status: 400 });
     return NextResponse.json(result);
   } catch (error) {

@@ -124,7 +124,31 @@ export function EditExpenseModal({
         setError(data?.error || "Error al guardar");
         return;
       }
-      showToast({ message: "Gasto actualizado" });
+      // Nueva categoria: ya vale para la marca; si otros gastos de la marca
+      // tienen otra, se ofrece pasarlos tambien
+      const offer = data?.brandOffer as { name: string; count: number } | null | undefined;
+      if (offer?.count) {
+        showToast({
+          duration: 9000,
+          message: `Gasto actualizado. ${offer.count === 1 ? "Otro gasto" : `Otros ${offer.count} gastos`} de ${offer.name} ${offer.count === 1 ? "tiene" : "tienen"} otra categoría.`,
+          action: {
+            label: offer.count === 1 ? "Cambiarlo" : "Cambiarlos",
+            onClick: async () => {
+              const applied = await fetch("/api/merchant-suggestions", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ action: "apply-to-brand", expenseId: expense.id }),
+              }).catch(() => null);
+              showToast({
+                message: applied?.ok ? `Listo, todos los gastos de ${offer.name} quedaron igual` : "No se pudo aplicar a los demás",
+              });
+              if (applied?.ok) onSuccess?.();
+            },
+          },
+        });
+      } else {
+        showToast({ message: "Gasto actualizado" });
+      }
       setOpen(false);
       onSuccess?.();
     } finally {

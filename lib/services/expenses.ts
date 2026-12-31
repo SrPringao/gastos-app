@@ -6,7 +6,12 @@ import { getAccountByName } from "@/lib/services/accounts";
 import { getTotalSpentThisMonth } from "@/lib/services/dashboard";
 import { notifyBudgetMilestone } from "@/lib/services/push-notifications";
 import { applyExpenseToSyncedNetWorth } from "@/lib/services/net-worth";
-import { applyRulesToExpense, learnCategory, subscriptionsCounted } from "@/lib/services/merchants";
+import {
+  applyRulesToExpense,
+  learnCategory,
+  subscriptionsCounted,
+  type BrandCategoryOffer,
+} from "@/lib/services/merchants";
 
 function monthKeyFromExpenseDate(date: string | Date): string | null {
   if (typeof date === "string") {
@@ -254,9 +259,14 @@ export async function updateExpense(
     })
     .where(eq(expenses.id, id));
 
+  // Una categoria nueva se aprende para la marca; si otros gastos de la marca
+  // tienen otra, se ofrece aplicarla tambien a ellos
+  let brandOffer: BrandCategoryOffer | null = null;
   try {
     const finalDescription = description !== undefined ? description || null : existing.description;
-    if (categoryId) await learnCategory(userId, finalDescription, categoryId);
+    if (categoryId && categoryId !== existing.categoryId) {
+      brandOffer = await learnCategory(userId, finalDescription, categoryId);
+    }
     if (description !== undefined && description !== existing.description) await applyRulesToExpense(userId, id);
   } catch (error) {
     console.error("[merchants] aprender del gasto:", error);
@@ -295,7 +305,7 @@ export async function updateExpense(
     await maybeNotifyBudget(userId, monthKey, previousSpent, newSpent);
   }
 
-  return { success: true };
+  return { success: true, brandOffer };
 }
 
 export async function deleteExpense(userId: string, id: number) {

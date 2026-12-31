@@ -2,8 +2,8 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { PlusIcon, TrashIcon, TagIcon } from "lucide-react";
-import { EbSheet } from "@/components/ui/eb/sheet";
+import { CheckIcon, MergeIcon, PlusIcon, TrashIcon, TagIcon } from "lucide-react";
+import { ActionSheet, EbSheet } from "@/components/ui/eb/sheet";
 import { FormSection, GroupBox, TextRow } from "@/components/ui/eb/form-kit";
 import { showToast } from "@/components/ui/eb/toast";
 import { cn } from "@/lib/utils";
@@ -114,12 +114,120 @@ function AddCategoryModal({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
+/**
+ * Fusionar: elige a que categoria pasan los gastos de `source`; se confirma
+ * en un action sheet porque la categoria de origen se borra.
+ */
+function MergeCategorySheet({
+  source,
+  categories,
+  onClose,
+  onDone,
+}: {
+  source: Category | null;
+  categories: Category[];
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const [target, setTarget] = useState<Category | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const others = categories.filter((c) => c.id !== source?.id);
+
+  function close() {
+    setTarget(null);
+    setConfirming(false);
+    onClose();
+  }
+
+  async function merge() {
+    if (!source || !target) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`/api/categories/${source.id}/merge`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetId: target.id }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) {
+        showToast({ message: data?.error || "No se pudo fusionar" });
+        return;
+      }
+      const moved = Number(data?.moved ?? 0);
+      showToast({
+        message: `${source.name} se fusionó con ${target.name}${moved ? ` · ${moved} ${moved === 1 ? "gasto movido" : "gastos movidos"}` : ""}`,
+      });
+      close();
+      onDone();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <EbSheet
+        open={!!source}
+        onClose={close}
+        title={source ? `Fusionar ${source.name}` : "Fusionar"}
+        action={{ label: "Fusionar", onClick: () => setConfirming(true), disabled: !target || busy }}
+      >
+        <FormSection
+          variant="mobile"
+          title="Pasar sus gastos a"
+          footer="Los gastos y lo aprendido de cada comercio pasan a la categoría que elijas, y esta se borra."
+        >
+          <GroupBox variant="mobile">
+            {others.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                aria-pressed={target?.id === c.id}
+                onClick={() => setTarget(c)}
+                className="text-eb-text flex min-h-[52px] w-full items-center gap-3 px-4 text-left"
+              >
+                <span
+                  aria-hidden="true"
+                  className="eb-tile size-7 rounded-[8px]"
+                  style={{
+                    background: c.color
+                      ? `linear-gradient(180deg, ${c.color}, color-mix(in srgb, ${c.color} 70%, black))`
+                      : "linear-gradient(180deg, #6E6E75, #48484E)",
+                  }}
+                >
+                  <TagIcon size={14} strokeWidth={2} />
+                </span>
+                <span className="flex-1 truncate text-[16px]">{c.name}</span>
+                {target?.id === c.id && (
+                  <CheckIcon size={18} strokeWidth={2.6} className="text-eb-link flex-none" aria-hidden="true" />
+                )}
+              </button>
+            ))}
+          </GroupBox>
+        </FormSection>
+      </EbSheet>
+      <ActionSheet
+        open={confirming}
+        message={
+          source && target
+            ? `Todos los gastos de ${source.name} pasan a ${target.name} y ${source.name} se borra. No se puede deshacer.`
+            : undefined
+        }
+        actions={[{ label: busy ? "Fusionando..." : `Fusionar con ${target?.name ?? ""}`, destructive: true, onSelect: merge }]}
+        onCancel={() => setConfirming(false)}
+      />
+    </>
+  );
+}
+
 export default function CategoriasPage() {
   const router = useRouter();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const [confirmId, setConfirmId] = useState<number | null>(null);
+  const [mergeSource, setMergeSource] = useState<Category | null>(null);
 
   function load() {
     fetch("/api/categories")
@@ -201,18 +309,42 @@ export default function CategoriasPage() {
                     </button>
                   </>
                 ) : (
-                  <button
-                    onClick={() => setConfirmId(cat.id)}
-                    className="text-muted-foreground hover:text-destructive rounded-full p-1.5 transition-colors"
-                  >
-                    <TrashIcon className="size-4" />
-                  </button>
+                  <>
+                    {categories.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setMergeSource(cat)}
+                        aria-label={`Fusionar ${cat.name} con otra categoría`}
+                        title="Fusionar con otra categoría"
+                        className="text-muted-foreground hover:text-foreground rounded-full p-1.5 transition-colors"
+                      >
+                        <MergeIcon className="size-4" />
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setConfirmId(cat.id)}
+                      aria-label={`Borrar ${cat.name}`}
+                      className="text-muted-foreground hover:text-destructive rounded-full p-1.5 transition-colors"
+                    >
+                      <TrashIcon className="size-4" />
+                    </button>
+                  </>
                 )}
               </div>
             </div>
           ))}
         </EbCard>
       )}
+
+      <MergeCategorySheet
+        source={mergeSource}
+        categories={categories}
+        onClose={() => setMergeSource(null)}
+        onDone={() => {
+          load();
+          router.refresh();
+        }}
+      />
     </div>
   );
 }

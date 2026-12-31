@@ -11,7 +11,7 @@ try {
   await sql.begin(async tx => {
     await tx`SET LOCAL lock_timeout = '5s'`;
     await tx.unsafe(migration);
-    await tx`SELECT id, user_id, key, display_name, category_id, suggested_category, subscription, reviewed_at FROM merchant_rules LIMIT 0`;
+    await tx`SELECT id, user_id, key, display_name, category_id, suggested_category, subscription, allow_mixed, reviewed_at FROM merchant_rules LIMIT 0`;
     await tx`SELECT display_name, is_subscription FROM expenses LIMIT 0`;
     await tx`SELECT subscriptions_in_total FROM user_preferences LIMIT 0`;
   });

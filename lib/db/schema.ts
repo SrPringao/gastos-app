@@ -595,6 +595,8 @@ export const merchantRules = pgTable("merchant_rules", {
   suggestedCategory: text("suggested_category"),
   // suggested: la IA cree que es suscripcion y falta confirmarlo
   subscription: text("subscription", { enum: ["suggested", "yes", "no"] }),
+  // "Dejar asi": la marca puede tener gastos en varias categorias
+  allowMixed: boolean("allow_mixed").default(false).notNull(),
   reviewedAt: timestamp("reviewed_at"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),

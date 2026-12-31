@@ -52,7 +52,7 @@ export async function PATCH(
       return NextResponse.json({ error: result.error }, { status: 400 });
     }
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, brandOffer: result.brandOffer ?? null });
   } catch (error) {
     console.error("[API] PATCH /api/expenses/[id]:", error);
     return NextResponse.json(

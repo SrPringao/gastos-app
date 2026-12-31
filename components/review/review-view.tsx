@@ -10,6 +10,7 @@ import { ActionSheet } from "@/components/ui/eb/sheet";
 import type { PickerMethod } from "@/components/ui/eb/form-kit";
 import { CardEndingsSheet, type CardWithEndings } from "./card-endings-sheet";
 import { MerchantSuggestions } from "./merchant-suggestions";
+import { Segmented } from "@/components/ui/eb/form-kit";
 import { ProposalEditor, type ProposalDraft } from "./proposal-editor";
 import { showToast } from "@/components/ui/eb/toast";
 import { findCategory } from "@/lib/category-catalog";
@@ -17,7 +18,7 @@ import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth, formatLongDay } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
 import type { PendingProposal } from "@/lib/services/expense-proposals";
-import type { CategorySuggestion, SubscriptionSuggestion } from "@/lib/services/merchants";
+import type { CategorySuggestion, SubscriptionSuggestion, UnifySuggestion } from "@/lib/services/merchants";
 
 async function post<T>(body: unknown): Promise<T | null> {
   try {
@@ -151,7 +152,11 @@ export function ReviewView({
 }: {
   proposals: PendingProposal[];
   /** Categorias por crear y suscripciones por confirmar (revision de comercios) */
-  suggestions: { categories: CategorySuggestion[]; subscriptions: SubscriptionSuggestion[] };
+  suggestions: {
+    categories: CategorySuggestion[];
+    subscriptions: SubscriptionSuggestion[];
+    unify: UnifySuggestion[];
+  };
   accounts: PickerMethod[];
   categories: { id: number; name: string }[];
   /** Tarjetas (sin efectivo) con sus terminaciones guardadas */
@@ -166,6 +171,12 @@ export function ReviewView({
   const [editor, setEditor] = useState<{ id: number; n: number; open: boolean } | null>(null);
   const [cardsOpen, setCardsOpen] = useState(false);
   const [confirmReject, setConfirmReject] = useState(false);
+  // Gastos del banco, categorias y suscripciones van en pestanas separadas
+  const categoryCount = suggestions.categories.length + suggestions.unify.length;
+  const subscriptionCount = suggestions.subscriptions.length;
+  const [tab, setTab] = useState<"expenses" | "categories" | "subscriptions">(() =>
+    proposals.length > 0 ? "expenses" : categoryCount > 0 ? "categories" : subscriptionCount > 0 ? "subscriptions" : "expenses"
+  );
   const [busy, setBusy] = useState(false);
 
   // La app se queda abierta en segundo plano: al volver trae lo de anoche
@@ -315,7 +326,7 @@ export function ReviewView({
               : "Aquí aparecen los cargos de tu banco que no se registraron solos."}
           </p>
         </div>
-        {items.length > 1 && (
+        {tab === "expenses" && items.length > 1 && (
           <button
             type="button"
             disabled={busy}
@@ -327,11 +338,29 @@ export function ReviewView({
         )}
       </header>
 
-      {setup}
+      {categoryCount + subscriptionCount > 0 && (
+        <Segmented
+          ariaLabel="Qué revisar"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: "expenses", label: items.length ? `Gastos · ${items.length}` : "Gastos" },
+            { value: "categories", label: categoryCount ? `Categorías · ${categoryCount}` : "Categorías" },
+            { value: "subscriptions", label: subscriptionCount ? `Suscripciones · ${subscriptionCount}` : "Suscripciones" },
+          ]}
+        />
+      )}
 
-      <MerchantSuggestions categories={suggestions.categories} subscriptions={suggestions.subscriptions} />
+      {tab === "expenses" && setup}
 
-      {items.length === 0 ? (
+      {tab !== "expenses" ? (
+        <MerchantSuggestions
+          only={tab}
+          categories={suggestions.categories}
+          subscriptions={suggestions.subscriptions}
+          unify={suggestions.unify}
+        />
+      ) : items.length === 0 ? (
         <EbCard size="list" className="flex flex-col items-center gap-2 px-6 py-12 text-center">
           <InboxIcon size={30} strokeWidth={1.6} className="text-eb-text-tertiary" aria-hidden="true" />
           <span className="text-[17px] font-semibold">Nada por revisar</span>

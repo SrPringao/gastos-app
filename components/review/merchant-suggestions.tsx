@@ -13,12 +13,14 @@ import { initialOf } from "@/lib/dashboard-metrics";
 import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
-import type { CategorySuggestion, SubscriptionSuggestion } from "@/lib/services/merchants";
+import type { CategorySuggestion, SubscriptionSuggestion, UnifySuggestion } from "@/lib/services/merchants";
 
 type Action =
   | { action: "create-category"; name: string }
   | { action: "dismiss-category"; name: string }
-  | { action: "subscription"; ruleIds: number[]; value: "yes" | "no" };
+  | { action: "subscription"; ruleIds: number[]; value: "yes" | "no" }
+  | { action: "unify"; key: string }
+  | { action: "allow-mixed"; key: string };
 
 const BUTTON = "min-h-11 flex-none rounded-[10px] px-2.5 text-[15px] disabled:opacity-40";
 // En movil los botones van debajo del texto; en escritorio, a la derecha
@@ -145,9 +147,15 @@ function SubscriptionDetail({
 export function MerchantSuggestions({
   categories,
   subscriptions,
+  unify,
+  only,
 }: {
+  /** Pestana de Por revisar: solo categorias (crear y unificar) o solo suscripciones */
+  only?: "categories" | "subscriptions";
   categories: CategorySuggestion[];
   subscriptions: SubscriptionSuggestion[];
+  /** Marcas con gastos en varias categorias */
+  unify: UnifySuggestion[];
 }) {
   const router = useRouter();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -188,15 +196,32 @@ export function MerchantSuggestions({
     );
   }
 
-  const visibleCategories = categories.filter((c) => !hidden.has(`c-${c.name}`));
-  const visibleSubscriptions = subscriptions.filter((s) => !hidden.has(`s-${s.ruleIds.join("-")}`));
+  const showCategories = only !== "subscriptions";
+  const showSubscriptions = only !== "categories";
+  const visibleCategories = showCategories ? categories.filter((c) => !hidden.has(`c-${c.name}`)) : [];
+  const visibleSubscriptions = showSubscriptions
+    ? subscriptions.filter((s) => !hidden.has(`s-${s.ruleIds.join("-")}`))
+    : [];
+  const visibleUnify = showCategories ? unify.filter((u) => !hidden.has(`u-${u.key}`)) : [];
+  const empty = visibleCategories.length + visibleSubscriptions.length + visibleUnify.length === 0;
   const subscriptionStyle = getCategoryStyle("Suscripciones");
 
   return (
     <>
-      {visibleCategories.length + visibleSubscriptions.length > 0 && (
+      {empty && only && (
+        <EbCard size="list" className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+          <span className="text-[17px] font-semibold">Todo en orden</span>
+          <span className="text-eb-text-tertiary max-w-[36ch] text-[14px]">
+            {only === "categories"
+              ? "No hay categorías por crear ni comercios repartidos en varias."
+              : "No hay suscripciones por confirmar."}
+          </span>
+        </EbCard>
+      )}
+
+      {!empty && (
         <section className="flex flex-col gap-2">
-          <GroupHeader className="px-4">Sugerencias</GroupHeader>
+          {!only && <GroupHeader className="px-4">Sugerencias</GroupHeader>}
           <EbCard as="div" size="list" className="flex flex-col overflow-hidden">
             {visibleCategories.map((c) => {
               const style = getCategoryStyle(c.name);
@@ -230,6 +255,44 @@ export function MerchantSuggestions({
                         className={cn("eb-link font-semibold", BUTTON)}
                       >
                         Crear
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {visibleUnify.map((u) => {
+              const style = getCategoryStyle(u.categoryName);
+              return (
+                <div key={u.key} className={ROW}>
+                  <CategoryTile color={style.color} icon={style.icon} label={initialOf(u.categoryName)} size={36} />
+                  <div className={BODY}>
+                    <div className="flex min-w-0 flex-1 flex-col gap-px">
+                      <span className="text-[16px] font-medium md:text-[15px]">
+                        Pasar todo {u.name} a {u.categoryName}
+                      </span>
+                      <span className="text-eb-text-tertiary text-[13px] leading-[1.35]">
+                        {u.mismatched} de {u.total} gastos están en {list(u.otherCategories)}
+                      </span>
+                    </div>
+                    <div className={ACTIONS}>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => run(`u-${u.key}`, { action: "allow-mixed", key: u.key }, `${u.name} se queda como está`)}
+                        className={cn("text-eb-text-tertiary", BUTTON)}
+                      >
+                        Dejar así
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() =>
+                          run(`u-${u.key}`, { action: "unify", key: u.key }, `Todo ${u.name} quedó en ${u.categoryName}`)
+                        }
+                        className={cn("eb-link font-semibold", BUTTON)}
+                      >
+                        Pasar
                       </button>
                     </div>
                   </div>
@@ -278,7 +341,9 @@ export function MerchantSuggestions({
             ))}
           </EbCard>
           <p className="text-eb-text-tertiary px-4 text-[13px] leading-[1.4]">
-            Lo que decidas se aplica a todos los gastos de ese comercio, también a los que lleguen después.
+            {only === "subscriptions"
+              ? "Lo que decidas se aplica a todos los cargos de ese servicio, también a los que lleguen después."
+              : "Al crear una categoría, todos los gastos de esos comercios pasan a ella, también los que ya tenían otra. Con «Ahora no» siguen entrando en la categoría que ya usabas."}
           </p>
         </section>
       )}

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
-import { categories } from "@/lib/db/schema";
-import { eq, and } from "drizzle-orm";
+import { categories, expenses, merchantRules } from "@/lib/db/schema";
+import { eq, and, inArray } from "drizzle-orm";
 
 export async function getCategories(userId: string | null) {
   if (!userId) return [];
@@ -46,4 +46,32 @@ export async function deleteCategory(userId: string, id: number) {
 
   await db.delete(categories).where(eq(categories.id, id));
   return { success: true };
+}
+
+/**
+ * Fusiona dos categorias: los gastos y lo aprendido por comercio pasan a
+ * `targetId` y la categoria de origen se borra.
+ */
+export async function mergeCategory(userId: string, sourceId: number, targetId: number) {
+  if (sourceId === targetId) return { error: "Elige otra categoría" };
+  const owned = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.userId, userId), inArray(categories.id, [sourceId, targetId])));
+  if (owned.length !== 2) return { error: "Categoría no encontrada" };
+
+  const moved = await db.transaction(async (tx) => {
+    const rows = await tx
+      .update(expenses)
+      .set({ categoryId: targetId })
+      .where(and(eq(expenses.userId, userId), eq(expenses.categoryId, sourceId)))
+      .returning({ id: expenses.id });
+    await tx
+      .update(merchantRules)
+      .set({ categoryId: targetId, updatedAt: new Date() })
+      .where(and(eq(merchantRules.userId, userId), eq(merchantRules.categoryId, sourceId)));
+    await tx.delete(categories).where(eq(categories.id, sourceId));
+    return rows.length;
+  });
+  return { success: true, moved };
 }
