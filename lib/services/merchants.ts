@@ -893,6 +893,8 @@ export type SubscriptionItem = {
   monthTotal: number;
   lastAmount: number;
   lastDate: string;
+  /** Cargos del mes, del mas reciente al mas antiguo: un servicio puede cobrar dos planes */
+  charges: { id: number; date: string; amount: number; description: string | null; accountName: string }[];
 };
 
 export type SubscriptionsSummary = {
@@ -934,8 +936,40 @@ export async function getSubscriptionsSummary(userId: string, monthKey: string):
 
   // Solo las que siguen vivas: cargo este mes o en los ultimos 45 dias
   const cutoff = addDays(end, -45);
-  const items = rows
+  const alive = rows
     .map((r) => ({ ...r, monthTotal: Number(r.monthTotal), lastAmount: Number(r.lastAmount) }))
     .filter((r) => r.monthTotal > 0 || r.lastDate >= cutoff);
+
+  const monthCharges = alive.length
+    ? await db
+        .select({
+          ruleId: merchantRules.id,
+          id: expenses.id,
+          date: sql<string>`DATE(${expenses.date})::text`,
+          amount: expenses.amount,
+          description: expenses.description,
+          accountName: accounts.name,
+        })
+        .from(merchantRules)
+        .innerJoin(
+          expenses,
+          and(eq(expenses.userId, merchantRules.userId), sql`${MERCHANT_KEY_SQL} = ${merchantRules.key}`)
+        )
+        .innerJoin(accounts, eq(accounts.id, expenses.accountId))
+        .where(
+          and(
+            eq(merchantRules.userId, userId),
+            inArray(merchantRules.id, alive.map((r) => r.ruleId)),
+            sql`DATE(${expenses.date}) BETWEEN ${start}::date AND ${end}::date`
+          )
+        )
+        .orderBy(desc(expenses.date), desc(expenses.id))
+    : [];
+  const items: SubscriptionItem[] = alive.map((r) => ({
+    ...r,
+    charges: monthCharges
+      .filter((c) => c.ruleId === r.ruleId)
+      .map((c) => ({ id: c.id, date: c.date, amount: c.amount, description: c.description, accountName: c.accountName })),
+  }));
   return { items, monthTotal: items.reduce((sum, i) => sum + i.monthTotal, 0), counted };
 }
