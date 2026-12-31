@@ -14,13 +14,14 @@ export async function getCategories(userId: string | null) {
 export type CreateCategoryInput = {
   name: string;
   color?: string | null;
+  icon?: string | null;
 };
 
 export async function createCategory(
   userId: string,
   input: CreateCategoryInput
 ) {
-  const { name, color } = input;
+  const { name, color, icon } = input;
 
   if (!name?.trim()) {
     return { error: "El nombre es requerido" };
@@ -30,8 +31,30 @@ export async function createCategory(
     userId,
     name: name.trim(),
     color: color || null,
+    icon: icon || null,
   });
 
+  return { success: true };
+}
+
+/** Cambia nombre, color o icono; lo que no venga se queda igual */
+export async function updateCategory(
+  userId: string,
+  id: number,
+  input: { name?: string; color?: string | null; icon?: string | null }
+) {
+  const name = input.name?.trim();
+  if (input.name !== undefined && !name) return { error: "El nombre es requerido" };
+  const [updated] = await db
+    .update(categories)
+    .set({
+      ...(name !== undefined && { name }),
+      ...(input.color !== undefined && { color: input.color }),
+      ...(input.icon !== undefined && { icon: input.icon }),
+    })
+    .where(and(eq(categories.id, id), eq(categories.userId, userId)))
+    .returning({ id: categories.id });
+  if (!updated) return { error: "Categoría no encontrada" };
   return { success: true };
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { CategoryTile } from "@/components/ui/eb/category-tile";
-import { getCategoryStyle } from "@/lib/category-style";
+import { useCategoryStyle } from "@/components/category-styles-provider";
 import { initialOf } from "@/lib/dashboard-metrics";
 import { cn } from "@/lib/utils";
 
@@ -33,10 +33,10 @@ export function StepIndicator({ step, total = 3 }: { step: number; total?: numbe
 
 /** Tile de 28px con el icono de la categoria, o gris con la inicial */
 export function FlowTile({ categoryName, label }: { categoryName: string | null; label: string }) {
-  const style = getCategoryStyle(categoryName);
+  const style = useCategoryStyle()(categoryName);
   return (
     <CategoryTile
-      color={style.icon ? style.color : "gray"}
+      color={style.color}
       icon={style.icon}
       label={initialOf(label)}
       size={28}

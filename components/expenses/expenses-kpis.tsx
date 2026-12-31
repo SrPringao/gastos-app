@@ -10,7 +10,7 @@ import {
   type EditOptions,
   type ExpenseItem,
 } from "@/components/expenses/expense-row";
-import { getCategoryStyle } from "@/lib/category-style";
+import { useCategoryStyle } from "@/components/category-styles-provider";
 import { initialOf } from "@/lib/dashboard-metrics";
 import type { MonthStats } from "@/lib/expenses-metrics";
 import { formatMoney } from "@/lib/utils/money";
@@ -150,6 +150,7 @@ export function LargestKpi({
   variant?: Variant;
   className?: string;
 }) {
+  const resolve = useCategoryStyle();
   const largest = stats.largest;
   const desktop = variant === "desktop";
 
@@ -168,8 +169,8 @@ export function LargestKpi({
   }
 
   const expense: ExpenseItem = largest.expense;
-  const info = describeExpense(expense);
-  const style = getCategoryStyle(expense.categoryName);
+  const info = describeExpense(expense, 36, resolve);
+  const style = resolve(expense.categoryName);
   const share = `${Math.round(largest.share)}% del mes`;
 
   const trigger = desktop ? (

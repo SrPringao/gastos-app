@@ -110,7 +110,10 @@ export const categories = pgTable("categories", {
   id: serial("id").primaryKey(),
   userId: uuid("user_id").references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
+  // Tono del sistema ("orange", "blue"...); los registros viejos guardan hex
   color: text("color"),
+  // Clave de CATEGORY_ICONS (lib/category-style.ts); null = el del catalogo por nombre
+  icon: text("icon"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 

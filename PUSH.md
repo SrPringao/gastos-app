@@ -266,4 +266,4 @@ Cada corrida tiene un tope de unos 190 segundos para empezar llamadas a la IA; l
 
 El panel de admin tiene "Volver a analizar comercios": marca todo como no revisado para que la IA lo vuelva a analizar con las reglas actuales. Conserva las decisiones del usuario. Es de una sola vez; solo haría falta repetirla si cambia mucho el criterio de la IA.
 
-Antes del primer despliegue ejecuta `node scripts/migrate-merchant-rules.mjs`. Para probar sin base ni IA: `npx tsx scripts/test-merchants.ts`.
+Los cambios de base (tabla `merchant_rules`, `expenses.display_name`, `expenses.is_subscription`, `user_preferences.subscriptions_in_total`, `categories.icon`) están en `lib/db/schema.ts` y se aplican con `pnpm db:push`. Para probar sin base ni IA: `npx tsx scripts/test-merchants.ts`.

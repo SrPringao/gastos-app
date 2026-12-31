@@ -7,7 +7,8 @@ import { ListRow } from "@/components/ui/eb/grouped-list";
 import { SwipeAction, SwipeRow } from "@/components/ui/eb/swipe-row";
 import { EditExpenseModal } from "@/components/edit-expense-modal";
 import { DeleteExpenseButton } from "@/components/delete-expense-button";
-import { getCategoryStyle } from "@/lib/category-style";
+import { getCategoryStyle, type CategoryStyle } from "@/lib/category-style";
+import { useCategoryStyle } from "@/components/category-styles-provider";
 import { cleanMerchantName, initialOf } from "@/lib/dashboard-metrics";
 import { dbDateToInputValue } from "@/lib/utils/dates";
 
@@ -32,11 +33,16 @@ export type EditOptions = {
 };
 
 /** Datos de presentacion de un gasto: nombre limpio, agregador, tile y dia */
-export function describeExpense(expense: ExpenseItem, tileSize: 36 | 30 = 36) {
+/** `resolve` viene de useCategoryStyle(): respeta el color e icono que eligio el usuario */
+export function describeExpense(
+  expense: ExpenseItem,
+  tileSize: 36 | 30 = 36,
+  resolve: (name: string | null | undefined) => CategoryStyle = getCategoryStyle
+) {
   const clean = cleanMerchantName(expense.description);
   const name = expense.displayName || clean.name;
   const aggregator = clean.aggregator;
-  const style = getCategoryStyle(expense.categoryName);
+  const style = resolve(expense.categoryName);
   return {
     name,
     aggregator,
@@ -75,7 +81,8 @@ export function ExpenseRow({
   stretch?: boolean;
   edit: EditOptions;
 }) {
-  const info = describeExpense(expense);
+  const resolve = useCategoryStyle();
+  const info = describeExpense(expense, 36, resolve);
   return (
     <ListRow
       stretch={stretch}
@@ -140,7 +147,8 @@ export function SwipeExpenseRow({
   onOpenChange: (open: boolean) => void;
   edit: EditOptions;
 }) {
-  const info = describeExpense(expense);
+  const resolve = useCategoryStyle();
+  const info = describeExpense(expense, 36, resolve);
   return (
     <SwipeRow
       open={open}

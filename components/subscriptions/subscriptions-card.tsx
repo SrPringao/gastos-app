@@ -8,7 +8,7 @@ import { GroupedList, ListRow } from "@/components/ui/eb/grouped-list";
 import { IOSSwitch } from "@/components/ui/eb/form-kit";
 import { Money } from "@/components/ui/eb/money";
 import { showToast } from "@/components/ui/eb/toast";
-import { getCategoryStyle } from "@/lib/category-style";
+import { useCategoryStyle } from "@/components/category-styles-provider";
 import { initialOf } from "@/lib/dashboard-metrics";
 import { formatDayMonth } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ export function SubscriptionsCard({
   className?: string;
 }) {
   const router = useRouter();
+  const resolveStyle = useCategoryStyle();
   const [counted, setCounted] = useState(summary.counted);
   const [saving, setSaving] = useState(false);
   const mobile = variant === "mobile";
@@ -69,7 +70,7 @@ export function SubscriptionsCard({
 
       <GroupedList>
         {summary.items.map((item) => {
-          const style = getCategoryStyle(item.categoryName);
+          const style = resolveStyle(item.categoryName);
           return (
             <ListRow
               key={item.ruleId}

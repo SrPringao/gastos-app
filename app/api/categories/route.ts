@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCategories, createCategory } from "@/lib/services/categories";
 import { getCurrentUserId } from "@/lib/auth";
+import { CATEGORY_ICONS, tileColorFrom } from "@/lib/category-style";
 
 export async function GET() {
   try {
@@ -26,10 +27,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
     const body = await request.json();
-    const result = await createCategory(userId, {
-      name: body.name,
-      color: body.color ?? null,
-    });
+    const color = typeof body.color === "string" && tileColorFrom(body.color) ? body.color : null;
+    const icon = typeof body.icon === "string" && body.icon in CATEGORY_ICONS ? body.icon : null;
+    const result = await createCategory(userId, { name: body.name, color, icon });
 
     if (result.error) {
       return NextResponse.json({ error: result.error }, { status: 400 });

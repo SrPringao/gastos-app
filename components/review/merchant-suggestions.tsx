@@ -8,7 +8,7 @@ import { CategoryTile } from "@/components/ui/eb/category-tile";
 import { FormSection, GroupBox } from "@/components/ui/eb/form-kit";
 import { EbSheet } from "@/components/ui/eb/sheet";
 import { showToast } from "@/components/ui/eb/toast";
-import { getCategoryStyle } from "@/lib/category-style";
+import { useCategoryStyle } from "@/components/category-styles-provider";
 import { initialOf } from "@/lib/dashboard-metrics";
 import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth } from "@/lib/utils/dates";
@@ -435,6 +435,7 @@ export function MerchantSuggestions({
       visibleSubscriptions.length +
       visibleUnify.length ===
     0;
+  const getCategoryStyle = useCategoryStyle();
   const subscriptionStyle = getCategoryStyle("Suscripciones");
 
   return (

@@ -14,6 +14,8 @@ import { PrivacyShortcut } from "@/components/privacy";
 import { Toaster } from "@/components/ui/eb/toast";
 import { MobileMenuProvider } from "@/components/mobile-menu-context";
 import { MobileMenu } from "@/components/mobile-menu";
+import { CategoryStylesProvider } from "@/components/category-styles-provider";
+import { getCategories } from "@/lib/services/categories";
 
 export default async function DashboardLayout({
   children,
@@ -25,16 +27,19 @@ export default async function DashboardLayout({
     new Date().getMonth() + 1
   ).padStart(2, "0")}`;
 
-  const [accounts, budget, access] = userId
+  const [accounts, budget, access, categories] = userId
     ? await Promise.all([
         getAccounts(userId),
         getMonthlyBudget(userId, monthKey),
         getUserAccess(userId),
+        getCategories(userId),
       ])
-    : [[], null, NO_ACCESS];
+    : [[], null, NO_ACCESS, []];
+  const categoryStyles = categories.map((c) => ({ name: c.name, color: c.color, icon: c.icon }));
 
   return (
     <UserAccessProvider access={access}>
+      <CategoryStylesProvider categories={categoryStyles}>
       <MobileMenuProvider>
         {/* Movil: fixed + inset 0 (con ! para ganarle al position: relative de
             .eb-page). Asi mide exactamente el viewport donde se pega la tab bar
@@ -73,6 +78,7 @@ export default async function DashboardLayout({
           )}
         </div>
       </MobileMenuProvider>
+      </CategoryStylesProvider>
     </UserAccessProvider>
   );
 }

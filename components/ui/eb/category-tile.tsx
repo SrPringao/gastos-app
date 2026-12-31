@@ -1,9 +1,11 @@
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { TILE_COLORS, type TileColor } from "@/lib/category-style";
+import { accountTone } from "@/lib/account-colors";
 
 type CategoryTileProps = {
-  color: TileColor;
+  /** Tono del sistema o cualquier hex elegido por el usuario */
+  color: TileColor | string;
   icon?: LucideIcon | null;
   /** Texto cuando no hay icono (inicial del comercio o de la cuenta) */
   label?: string;
@@ -21,6 +23,13 @@ const TILE_METRICS: Record<TileSize, { radius: number; glyph: number; label: str
   28: { radius: 8, glyph: 15, label: "text-[13px]" },
 };
 
+/** Tono del sistema, o uno derivado del hex: degradado claro -> base y glifo legible */
+function toneFor(color: TileColor | string) {
+  if (color in TILE_COLORS) return TILE_COLORS[color as TileColor];
+  const tone = accountTone(color);
+  return { from: tone.bright, to: tone.light, shadow: `${tone.light}99`, glyph: tone.ink };
+}
+
 export function CategoryTile({
   color,
   icon: Icon,
@@ -28,7 +37,7 @@ export function CategoryTile({
   size = 36,
   className,
 }: CategoryTileProps) {
-  const tone = TILE_COLORS[color];
+  const tone = toneFor(color);
   const metrics = TILE_METRICS[size];
 
   return (
