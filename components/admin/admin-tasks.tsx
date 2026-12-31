@@ -66,7 +66,8 @@ export function AdminTasks({ recipients, currentId }: { recipients: Recipient[];
       const stats = [
         "users" in response && `Usuarios evaluados: ${response.users}`,
         "proposals" in response && `Propuestas nuevas: ${response.proposals}`,
-        "merchants" in response && `Comercios revisados: ${response.merchants}`,
+        "merchants" in response && `Comercios: ${response.merchants}`,
+        "deferred" in response && Number(response.deferred) > 0 && `Pendientes para la siguiente corrida: ${response.deferred}`,
         "subscriptions" in response && `Suscripciones sugeridas: ${response.subscriptions}`,
         "notified" in response && `Usuarios notificados: ${response.notified}`,
         "skipped" in response && `Omitidos: ${response.skipped}`,
@@ -203,8 +204,10 @@ export function AdminTasks({ recipients, currentId }: { recipients: Recipient[];
         open={confirming}
         message={[
           `${tasks[task][0]}: se ejecutará para todas las cuentas aplicables, respetando sus preferencias.`,
-          "Los avisos enviados ahora pueden sustituir los del horario habitual.",
+          !task.startsWith("merchant-review") && "Los avisos enviados ahora pueden sustituir los del horario habitual.",
           (task.startsWith("bank-review") || task === "merchant-review") && "Puede generar consumo de IA.",
+          task === "merchant-review-reset" &&
+            "No usa IA ahora; la siguiente revisión de comercios volverá a analizarlos todos (unos centavos por usuario).",
         ]
           .filter(Boolean)
           .join(" ")}

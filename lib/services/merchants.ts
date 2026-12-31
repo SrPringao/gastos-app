@@ -17,6 +17,12 @@ const CHUNK = 80;
 const MAX_CHUNKS = 3;
 /** Ventana de gastos que se miran para clasificar y detectar cobros mensuales */
 const WINDOW_DAYS = 120;
+/**
+ * Tope de tiempo para empezar otra llamada a la IA (Vercel corta a los 300 s
+ * y una llamada puede tardar hasta 90). Lo que no alcanza queda para la
+ * siguiente corrida.
+ */
+const TIME_BUDGET_MS = 190_000;
 
 // ---------------------------------------------------------------------------
 // Preferencia: contar suscripciones en el gasto del mes
@@ -222,7 +228,12 @@ async function loadMerchants(since: string): Promise<MerchantRow[]> {
   }));
 }
 
-async function reviewUserMerchants(userId: string, merchants: MerchantRow[], classify: Classifier) {
+async function reviewUserMerchants(
+  userId: string,
+  merchants: MerchantRow[],
+  classify: Classifier,
+  deadline: number
+) {
   const userCategories = await db
     .select({ id: categories.id, name: categories.name })
     .from(categories)
@@ -264,7 +275,12 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
   }
 
   const pending = merchants.filter((m) => !m.reviewed).slice(0, CHUNK * MAX_CHUNKS);
+  let deferred = 0;
   for (let i = 0; i < pending.length; i += CHUNK) {
+    if (Date.now() > deadline) {
+      deferred = pending.length - i;
+      break;
+    }
     const chunk = pending.slice(i, i + CHUNK);
     const input: ClassifyInput = {
       categories: userCategories.map((c) => c.name),
@@ -321,7 +337,7 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
   // Todas las reglas del usuario, no solo las de hoy: repara cualquier corrida
   // anterior que haya guardado reglas sin llegar a aplicarlas
   await applyRules(userId);
-  return { classified, suggested };
+  return { classified, suggested, deferred };
 }
 
 /**
@@ -338,24 +354,47 @@ export async function runMerchantReview(options: { classify?: Classifier } = {})
     byUser.set(row.userId, list);
   }
 
+  const deadline = Date.now() + TIME_BUDGET_MS;
   let users = 0;
   let merchants = 0;
   let subscriptions = 0;
   let failed = 0;
+  // Comercios que no alcanzaron por tiempo o por el tope de llamadas por usuario
+  let deferred = 0;
   for (const [userId, list] of byUser) {
     if (!list.some((m) => !m.reviewed || m.subscription === null)) continue;
+    if (Date.now() > deadline) {
+      deferred += list.filter((m) => !m.reviewed).length;
+      continue;
+    }
     users++;
     try {
-      const result = await reviewUserMerchants(userId, list, classify);
+      const result = await reviewUserMerchants(userId, list, classify, deadline);
       merchants += result.classified;
       subscriptions += result.suggested;
+      deferred += result.deferred + Math.max(0, list.filter((m) => !m.reviewed).length - CHUNK * MAX_CHUNKS);
     } catch (error) {
       // Sus comercios siguen sin revisar: se retoman en la siguiente corrida
       failed++;
       console.error("[merchant-review] usuario sin revisar:", error);
     }
   }
-  return { users, merchants, subscriptions, failed };
+  return { users, merchants, subscriptions, failed, deferred };
+}
+
+/**
+ * Accion de una sola vez (panel de admin): todos los comercios vuelven a
+ * quedar sin revisar para que la IA los analice de nuevo en las siguientes
+ * corridas. Se conservan las categorias, suscripciones y "Dejar asi" ya
+ * decididos; solo se recalculan nombres limpios y sugerencias.
+ */
+export async function resetMerchantReview() {
+  const rows = await db
+    .update(merchantRules)
+    .set({ reviewedAt: null })
+    .where(isNotNull(merchantRules.reviewedAt))
+    .returning({ userId: merchantRules.userId });
+  return { merchants: rows.length, users: new Set(rows.map((r) => r.userId)).size };
 }
 
 // ---------------------------------------------------------------------------

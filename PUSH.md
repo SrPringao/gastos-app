@@ -262,4 +262,8 @@ Para probar fechas y filtros sin enviar avisos ejecuta `npx tsx scripts/test-sch
 
 Cada gasto nuevo usa al instante lo aprendido (`createExpense`). Elegir una categoría a mano también se recuerda para ese comercio. La preferencia `subscriptions_in_total` decide si las suscripciones confirmadas suman al gasto del mes, al presupuesto y a sus avisos.
 
+Cada corrida tiene un tope de unos 190 segundos para empezar llamadas a la IA; lo que no alcanza (y lo que pasa de 240 comercios por usuario) sale como `deferred` y se revisa en la siguiente.
+
+El panel de admin tiene "Volver a analizar comercios": marca todo como no revisado para que la IA lo vuelva a analizar con las reglas actuales. Conserva las decisiones del usuario. Es de una sola vez; solo haría falta repetirla si cambia mucho el criterio de la IA.
+
 Antes del primer despliegue ejecuta `node scripts/migrate-merchant-rules.mjs`. Para probar sin base ni IA: `npx tsx scripts/test-merchants.ts`.

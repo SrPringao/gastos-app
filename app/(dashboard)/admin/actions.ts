@@ -6,7 +6,7 @@ import { tasks, type ManualAction } from "@/lib/admin-tasks";
 import { canRunTasks, sendAnnouncement } from "@/lib/services/admin-tasks";
 import { runBankReview, remindPendingReviews } from "@/lib/services/bank-notifications";
 import { sendCardReminders } from "@/lib/services/card-reminders";
-import { runMerchantReview } from "@/lib/services/merchants";
+import { resetMerchantReview, runMerchantReview } from "@/lib/services/merchants";
 import { vapidConfigured, sendDailyExpenseSummaries } from "@/lib/services/push-notifications";
 
 const schema = z.union([
@@ -29,7 +29,9 @@ export async function executeManualAction(input: ManualAction) {
   const action = parsed.data;
   const ai = action.task === "bank-review" || action.task === "bank-review-day" || action.task === "merchant-review";
   if (ai && !process.env.ANTHROPIC_API_KEY) return { error: "Falta configurar la clave de IA." };
-  if (!ai && !vapidConfigured()) return { error: "Falta configurar las notificaciones push." };
+  if (!ai && action.task !== "merchant-review-reset" && !vapidConfigured()) {
+    return { error: "Falta configurar las notificaciones push." };
+  }
 
   try {
     switch (action.task) {
@@ -40,6 +42,8 @@ export async function executeManualAction(input: ManualAction) {
         return await runBankReview({ daytime: action.task === "bank-review-day" });
       case "merchant-review":
         return await runMerchantReview();
+      case "merchant-review-reset":
+        return await resetMerchantReview();
       case "daily-summary":
         return await sendDailyExpenseSummaries();
       case "card-payments":
