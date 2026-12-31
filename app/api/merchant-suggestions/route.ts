@@ -11,7 +11,11 @@ import {
 const schema = z.discriminatedUnion("action", [
   z.strictObject({ action: z.literal("create-category"), name: z.string().min(1).max(60) }),
   z.strictObject({ action: z.literal("dismiss-category"), name: z.string().min(1).max(60) }),
-  z.strictObject({ action: z.literal("subscription"), ruleId: z.number().int().positive(), value: z.enum(["yes", "no"]) }),
+  z.strictObject({
+    action: z.literal("subscription"),
+    ruleIds: z.array(z.number().int().positive()).min(1).max(50),
+    value: z.enum(["yes", "no"]),
+  }),
 ]);
 
 export async function GET() {
@@ -34,7 +38,7 @@ export async function POST(request: NextRequest) {
         ? await acceptCategorySuggestion(userId, input.name)
         : input.action === "dismiss-category"
           ? await dismissCategorySuggestion(userId, input.name)
-          : await setSubscription(userId, input.ruleId, input.value);
+          : await setSubscription(userId, input.ruleIds, input.value);
     if ("error" in result) return NextResponse.json(result, { status: 400 });
     return NextResponse.json(result);
   } catch (error) {

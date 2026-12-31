@@ -1,11 +1,12 @@
 import { cache } from "react";
-import { and, desc, eq, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { db } from "@/lib/db";
-import { categories, expenses, merchantRules, userPreferences } from "@/lib/db/schema";
+import { accounts, categories, expenses, merchantRules, userPreferences } from "@/lib/db/schema";
 import { MAIN_CATEGORIES, findCategory } from "@/lib/category-catalog";
 import { UnusableResponseError } from "@/lib/bank-review/extract";
 import { classifyWithClaude, type Classifier, type ClassifyInput } from "@/lib/merchant-review/classify";
 import { isMonthlyCharge, merchantKey } from "@/lib/merchants";
+import { cleanMerchantName } from "@/lib/dashboard-metrics";
 import { addDays, todayDateString } from "@/lib/utils/dates";
 
 /** Misma normalizacion que merchantKey(), en SQL */
@@ -51,7 +52,7 @@ async function applyRules(userId: string, where?: { keys?: string[]; expenseId?:
     UPDATE expenses e SET
       display_name = r.display_name,
       category_id = COALESCE(e.category_id, r.category_id),
-      is_subscription = (r.subscription = 'yes')
+      is_subscription = COALESCE(r.subscription = 'yes', false)
     FROM merchant_rules r
     WHERE e.user_id = ${userId}
       AND r.user_id = e.user_id
@@ -213,7 +214,9 @@ async function reviewUserMerchants(userId: string, merchants: MerchantRow[], cla
     }
   }
 
-  if (touched.length) await applyRules(userId, { keys: touched });
+  // Todas las reglas del usuario, no solo las de hoy: repara cualquier corrida
+  // anterior que haya guardado reglas sin llegar a aplicarlas
+  await applyRules(userId);
   return { classified, suggested };
 }
 
@@ -256,13 +259,59 @@ export async function runMerchantReview(options: { classify?: Classifier } = {})
 // ---------------------------------------------------------------------------
 
 export type CategorySuggestion = { name: string; merchants: string[]; expenses: number };
+export type SuggestionCharge = {
+  id: number;
+  date: string;
+  /** Centavos */
+  amount: number;
+  /** Descripcion tal como se registro */
+  description: string | null;
+  accountName: string;
+  accountColor: string | null;
+};
+
 export type SubscriptionSuggestion = {
-  ruleId: number;
+  /** Variantes del mismo servicio ("Anthropic", "Anthropic (Claude)") se agrupan */
+  ruleIds: number[];
   name: string;
   lastAmount: number;
   lastDate: string;
   charges: number;
+  /** Un cargo por mes con monto parecido (isMonthlyCharge) */
+  monthly: boolean;
+  /** Cargos del comercio, del mas reciente al mas antiguo (hasta 24) */
+  items: SuggestionCharge[];
 };
+
+/** Cargos de las reglas indicadas, para revisar una sugerencia a detalle */
+async function chargesByRule(userId: string, ruleIds: number[]) {
+  const byRule = new Map<number, SuggestionCharge[]>();
+  if (!ruleIds.length) return byRule;
+  const rows = await db
+    .select({
+      ruleId: merchantRules.id,
+      id: expenses.id,
+      date: sql<string>`DATE(${expenses.date})::text`,
+      amount: expenses.amount,
+      description: expenses.description,
+      accountName: accounts.name,
+      accountColor: accounts.color,
+    })
+    .from(merchantRules)
+    .innerJoin(
+      expenses,
+      and(eq(expenses.userId, merchantRules.userId), sql`${MERCHANT_KEY_SQL} = ${merchantRules.key}`)
+    )
+    .innerJoin(accounts, eq(accounts.id, expenses.accountId))
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.id, ruleIds)))
+    .orderBy(desc(expenses.date), desc(expenses.id));
+  for (const { ruleId, ...charge } of rows) {
+    const list = byRule.get(ruleId) ?? [];
+    if (list.length < 24) list.push(charge);
+    byRule.set(ruleId, list);
+  }
+  return byRule;
+}
 
 /** Estadisticas de los gastos de cada regla (todas sus fechas) */
 async function ruleStats(userId: string, filter: SQL) {
@@ -284,33 +333,68 @@ async function ruleStats(userId: string, filter: SQL) {
     .groupBy(merchantRules.id);
 }
 
+/** Nombre para mostrar: el limpio de la IA o la descripcion con mayusculas normales */
+function readableName(name: string) {
+  return cleanMerchantName(name).name;
+}
+
 export async function getMerchantSuggestions(userId: string) {
   const [categoryRows, subscriptionRows] = await Promise.all([
     ruleStats(userId, and(isNotNull(merchantRules.suggestedCategory), isNull(merchantRules.categoryId))!),
     ruleStats(userId, eq(merchantRules.subscription, "suggested")),
   ]);
+  const charges = await chargesByRule(
+    userId,
+    subscriptionRows.map((row) => row.ruleId)
+  );
 
   const byCategory = new Map<string, CategorySuggestion>();
   for (const row of categoryRows) {
     if (!row.count) continue;
     const entry = byCategory.get(row.suggestedCategory!) ?? { name: row.suggestedCategory!, merchants: [], expenses: 0 };
-    entry.merchants.push(row.name);
+    const name = readableName(row.name);
+    // Varias sucursales del mismo comercio ("OXXO", "OXXO") se nombran una vez
+    if (!entry.merchants.some((m) => m.toLowerCase() === name.toLowerCase())) entry.merchants.push(name);
     entry.expenses += row.count;
     byCategory.set(entry.name, entry);
   }
 
+  // Mismo servicio con varias descripciones: una sola pregunta
+  const bySubscription = new Map<string, SubscriptionSuggestion>();
+  for (const row of subscriptionRows) {
+    if (!row.count || !row.lastDate) continue;
+    const name = readableName(row.name);
+    const groupKey = name.toLowerCase().replace(/\s*\(.*\)\s*/g, "").trim();
+    const items = charges.get(row.ruleId) ?? [];
+    const entry = bySubscription.get(groupKey);
+    if (!entry) {
+      bySubscription.set(groupKey, {
+        ruleIds: [row.ruleId],
+        name,
+        lastAmount: Number(row.lastAmount ?? 0),
+        lastDate: row.lastDate,
+        charges: row.count,
+        monthly: false,
+        items,
+      });
+      continue;
+    }
+    entry.ruleIds.push(row.ruleId);
+    entry.charges += row.count;
+    entry.items = [...entry.items, ...items];
+    if (row.lastDate > entry.lastDate) {
+      entry.lastDate = row.lastDate;
+      entry.lastAmount = Number(row.lastAmount ?? 0);
+    }
+  }
+  const subscriptions = [...bySubscription.values()].map((entry) => {
+    const items = entry.items.sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id);
+    return { ...entry, items: items.slice(0, 24), monthly: isMonthlyCharge(items) };
+  });
+
   return {
     categories: [...byCategory.values()].sort((a, b) => b.expenses - a.expenses),
-    subscriptions: subscriptionRows
-      .filter((row) => row.count > 0 && row.lastDate)
-      .map((row) => ({
-        ruleId: row.ruleId,
-        name: row.name,
-        lastAmount: Number(row.lastAmount ?? 0),
-        lastDate: row.lastDate!,
-        charges: row.count,
-      }))
-      .sort((a, b) => b.lastDate.localeCompare(a.lastDate)),
+    subscriptions: subscriptions.sort((a, b) => b.lastDate.localeCompare(a.lastDate)),
   };
 }
 
@@ -347,15 +431,15 @@ export async function dismissCategorySuggestion(userId: string, name: string) {
   return { success: true };
 }
 
-/** Confirma o descarta una suscripcion; aplica a todos los cargos del comercio */
-export async function setSubscription(userId: string, ruleId: number, value: "yes" | "no") {
-  const [rule] = await db
+/** Confirma o descarta una suscripcion; aplica a todos los cargos de esos comercios */
+export async function setSubscription(userId: string, ruleIds: number[], value: "yes" | "no") {
+  const rules = await db
     .update(merchantRules)
     .set({ subscription: value, updatedAt: new Date() })
-    .where(and(eq(merchantRules.id, ruleId), eq(merchantRules.userId, userId)))
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.id, ruleIds)))
     .returning({ key: merchantRules.key });
-  if (!rule) return { error: "No se encontró el comercio" };
-  await applyRules(userId, { keys: [rule.key] });
+  if (!rules.length) return { error: "No se encontró el comercio" };
+  await applyRules(userId, { keys: rules.map((r) => r.key) });
   return { success: true };
 }
 
