@@ -9,6 +9,7 @@ import {
   getMerchantSuggestions,
   setSubscription,
   unifyBrand,
+  unifySelected,
 } from "@/lib/services/merchants";
 
 const schema = z.discriminatedUnion("action", [
@@ -19,7 +20,17 @@ const schema = z.discriminatedUnion("action", [
     ruleIds: z.array(z.number().int().positive()).min(1).max(50),
     value: z.enum(["yes", "no"]),
   }),
-  z.strictObject({ action: z.literal("unify"), key: z.string().min(1).max(300) }),
+  z.strictObject({
+    action: z.literal("unify"),
+    key: z.string().min(1).max(300),
+    categoryId: z.number().int().positive(),
+  }),
+  z.strictObject({
+    action: z.literal("unify-selected"),
+    key: z.string().min(1).max(300),
+    categoryId: z.number().int().positive(),
+    expenseIds: z.array(z.number().int().positive()).max(500),
+  }),
   z.strictObject({ action: z.literal("allow-mixed"), key: z.string().min(1).max(300) }),
   z.strictObject({ action: z.literal("apply-to-brand"), expenseId: z.number().int().positive() }),
 ]);
@@ -48,7 +59,9 @@ export async function POST(request: NextRequest) {
         case "subscription":
           return setSubscription(userId, input.ruleIds, input.value);
         case "unify":
-          return unifyBrand(userId, input.key);
+          return unifyBrand(userId, input.key, input.categoryId);
+        case "unify-selected":
+          return unifySelected(userId, input.key, input.categoryId, input.expenseIds);
         case "allow-mixed":
           return allowMixedBrand(userId, input.key);
         case "apply-to-brand":

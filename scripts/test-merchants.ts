@@ -1,6 +1,6 @@
 // Ejecutar con npx tsx scripts/test-merchants.ts. No consulta la base ni la IA.
 import assert from "node:assert/strict";
-import { isMonthlyCharge, merchantKey } from "../lib/merchants";
+import { isMonthlyCharge, keepDivision, merchantKey } from "../lib/merchants";
 
 assert.equal(merchantKey("  Oxxo   San Ignacio Ii "), "oxxo san ignacio ii");
 assert.equal(merchantKey("OXXO Santo Tomas"), "oxxo santo tomas");
@@ -27,5 +27,15 @@ assert.equal(isMonthlyCharge([
 assert.equal(isMonthlyCharge([{ date: "2026-11-05", amount: 10000 }, { date: "2026-12-05", amount: 50000 }]), false);
 // Separados dos meses
 assert.equal(isMonthlyCharge([{ date: "2026-10-05", amount: 10000 }, { date: "2026-12-05", amount: 10000 }]), false);
+
+// La division de la marca no se pierde al limpiar el nombre
+assert.equal(keepDivision("costco gas gdl san isi", "Costco"), "Costco Gas");
+assert.equal(keepDivision("costco gas", "Costco Gas"), "Costco Gas");
+assert.equal(keepDivision("costco wholesale", "Costco"), "Costco");
+assert.equal(keepDivision("gas estaci d serv olim", "Gasolinera Olim"), "Gasolinera Olim");
+assert.equal(keepDivision("gasolinera chapalita", "Chapalita"), "Chapalita Gas");
+assert.equal(keepDivision("gasol combustibles gdl", "Combustibles GDL"), "Combustibles GDL Gas");
+assert.equal(keepDivision("vegas cafe", "Vegas Café"), "Vegas Café");
+assert.equal(keepDivision("oxxo gas", null), null);
 
 console.log("Pruebas de comercios correctas.");

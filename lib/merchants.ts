@@ -33,3 +33,17 @@ export function isMonthlyCharge(charges: Charge[]): boolean {
   const median = amounts[Math.floor(amounts.length / 2)];
   return median > 0 && amounts.every((a) => Math.abs(a - median) <= median * 0.15);
 }
+
+/** Palabras que convierten a una marca en otro giro: "Costco Gas" no es "Costco" */
+const DIVISION = /(^|[^a-záéíóúñ])(gas|gasolinera|gasolina|gasol)([^a-záéíóúñ]|$)/;
+
+/**
+ * Corrige un nombre limpio que perdio la division de la marca: si la
+ * descripcion original habla de gasolina y el nombre ya no, se le agrega
+ * "Gas". Asi una gasolinera no se agrupa (ni se categoriza) con la tienda.
+ */
+export function keepDivision(key: string, displayName: string | null): string | null {
+  if (!displayName) return displayName;
+  if (!DIVISION.test(key) || DIVISION.test(displayName.toLowerCase())) return displayName;
+  return `${displayName} Gas`;
+}

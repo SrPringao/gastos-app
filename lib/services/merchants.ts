@@ -5,7 +5,7 @@ import { accounts, categories, expenses, merchantRules, userPreferences } from "
 import { MAIN_CATEGORIES, findCategory } from "@/lib/category-catalog";
 import { UnusableResponseError } from "@/lib/bank-review/extract";
 import { classifyWithClaude, type Classifier, type ClassifyInput } from "@/lib/merchant-review/classify";
-import { isMonthlyCharge, merchantKey } from "@/lib/merchants";
+import { isMonthlyCharge, keepDivision, merchantKey } from "@/lib/merchants";
 import { cleanMerchantName } from "@/lib/dashboard-metrics";
 import { addDays, todayDateString } from "@/lib/utils/dates";
 
@@ -253,6 +253,18 @@ async function reviewUserMerchants(
     .from(merchantRules)
     .where(eq(merchantRules.userId, userId))
     .orderBy(desc(merchantRules.updatedAt));
+  // Nombres que perdieron la division de la marca ("Costco Gas" -> "Costco"):
+  // se corrigen sin IA y la variante deja de agruparse con la tienda
+  for (const rule of known) {
+    const fixed = keepDivision(rule.key, rule.displayName);
+    if (!fixed || fixed === rule.displayName) continue;
+    await db
+      .update(merchantRules)
+      .set({ displayName: fixed, allowMixed: false })
+      .where(and(eq(merchantRules.userId, userId), eq(merchantRules.key, rule.key)));
+    rule.displayName = fixed;
+  }
+
   const brands = new Map<string, { categoryId: number | null; subscription: "yes" | "no" | null }>();
   for (const rule of known) {
     const brand = brandOf(rule.displayName ?? rule.key);
@@ -308,7 +320,7 @@ async function reviewUserMerchants(
       const r = byKey.get(m.key);
       if (!r) continue; // Sin respuesta: se reintenta en la siguiente corrida
       const own = findCategory(userCategories, r.category);
-      const displayName = r.displayName?.trim().slice(0, 80) || null;
+      const displayName = keepDivision(m.key, r.displayName?.trim().slice(0, 80) || null);
       const brand = brands.get(brandOf(displayName ?? m.key));
       // Lo que eligio el usuario (en este comercio o en su marca) gana a la IA
       const categoryId = m.ruleCategoryId ?? brand?.categoryId ?? m.usualCategoryId ?? own?.id ?? null;
@@ -401,7 +413,48 @@ export async function resetMerchantReview() {
 // Sugerencias (Por revisar)
 // ---------------------------------------------------------------------------
 
-export type CategorySuggestion = { name: string; merchants: string[]; expenses: number };
+/** Un gasto que una sugerencia moveria de categoria */
+export type MoveExpense = {
+  id: number;
+  date: string;
+  /** Centavos */
+  amount: number;
+  /** Descripcion tal como se registro */
+  description: string | null;
+  accountName: string;
+  /** Categoria actual; null si no tiene */
+  categoryId: number | null;
+  categoryName: string | null;
+};
+
+export type CategorySuggestion = {
+  name: string;
+  merchants: string[];
+  expenses: number;
+  /** Gastos de esas marcas, del mas reciente al mas antiguo (hasta 100) */
+  items: MoveExpense[];
+};
+
+/** Gastos de las claves dadas, con su categoria actual */
+async function expensesOfKeys(userId: string, keys: string[], limit = 100): Promise<MoveExpense[]> {
+  if (!keys.length) return [];
+  return db
+    .select({
+      id: expenses.id,
+      date: sql<string>`DATE(${expenses.date})::text`,
+      amount: expenses.amount,
+      description: expenses.description,
+      accountName: accounts.name,
+      categoryId: expenses.categoryId,
+      categoryName: categories.name,
+    })
+    .from(expenses)
+    .innerJoin(accounts, eq(accounts.id, expenses.accountId))
+    .leftJoin(categories, eq(categories.id, expenses.categoryId))
+    .where(and(eq(expenses.userId, userId), sql`${MERCHANT_KEY_SQL} IN ${keys}`))
+    .orderBy(desc(expenses.date), desc(expenses.id))
+    .limit(limit);
+}
 export type SuggestionCharge = {
   id: number;
   date: string;
@@ -481,25 +534,43 @@ function readableName(name: string) {
   return cleanMerchantName(name).name;
 }
 
-export async function getMerchantSuggestions(userId: string) {
+/** `details: false` solo cuenta (aviso de Inicio): no carga los gastos de cada sugerencia */
+export async function getMerchantSuggestions(userId: string, { details = true } = {}) {
   const [categoryRows, subscriptionRows] = await Promise.all([
     ruleStats(userId, isNotNull(merchantRules.suggestedCategory)),
     ruleStats(userId, eq(merchantRules.subscription, "suggested")),
   ]);
-  const charges = await chargesByRule(
-    userId,
-    subscriptionRows.map((row) => row.ruleId)
-  );
+  const charges = details
+    ? await chargesByRule(
+        userId,
+        subscriptionRows.map((row) => row.ruleId)
+      )
+    : new Map<number, SuggestionCharge[]>();
 
   const byCategory = new Map<string, CategorySuggestion>();
   for (const row of categoryRows) {
     if (!row.count) continue;
-    const entry = byCategory.get(row.suggestedCategory!) ?? { name: row.suggestedCategory!, merchants: [], expenses: 0 };
+    const entry = byCategory.get(row.suggestedCategory!) ?? {
+      name: row.suggestedCategory!,
+      merchants: [],
+      expenses: 0,
+      items: [],
+    };
     const name = readableName(row.name);
     // Varias sucursales del mismo comercio ("OXXO", "OXXO") se nombran una vez
     if (!entry.merchants.some((m) => m.toLowerCase() === name.toLowerCase())) entry.merchants.push(name);
     entry.expenses += row.count;
     byCategory.set(entry.name, entry);
+  }
+
+  // Que gastos moveria cada categoria sugerida: los de todas las variantes de esas marcas
+  for (const entry of details ? byCategory.values() : []) {
+    const rules = await db
+      .select({ key: merchantRules.key })
+      .from(merchantRules)
+      .where(and(eq(merchantRules.userId, userId), eq(merchantRules.suggestedCategory, entry.name)));
+    entry.items = await expensesOfKeys(userId, await brandKeys(userId, rules.map((r) => r.key)));
+    entry.expenses = Math.max(entry.expenses, entry.items.length);
   }
 
   // Mismo servicio con varias descripciones: una sola pregunta
@@ -538,12 +609,12 @@ export async function getMerchantSuggestions(userId: string) {
   return {
     categories: [...byCategory.values()].sort((a, b) => b.expenses - a.expenses),
     subscriptions: subscriptions.sort((a, b) => b.lastDate.localeCompare(a.lastDate)),
-    unify: await getUnifySuggestions(userId),
+    unify: await getUnifySuggestions(userId, details),
   };
 }
 
 export async function countMerchantSuggestions(userId: string) {
-  const { categories: c, subscriptions: s, unify: u } = await getMerchantSuggestions(userId);
+  const { categories: c, subscriptions: s, unify: u } = await getMerchantSuggestions(userId, { details: false });
   return c.length + s.length + u.length;
 }
 
@@ -551,7 +622,15 @@ export type UnifySuggestion = {
   /** Clave de una variante: identifica la marca en la API */
   key: string;
   name: string;
+  categoryId: number;
   categoryName: string;
+  /**
+   * Por que esa categoria: "decision", la eligio el usuario (crear, pasar o
+   * corregir un gasto); "majority", ahi esta la mayoria de los gastos.
+   */
+  reason: "decision" | "majority";
+  /** Gastos de la marca que no estan en la categoria objetivo (hasta 100) */
+  items: MoveExpense[];
   total: number;
   /** Gastos de la marca en otra categoria (o sin categoria) */
   mismatched: number;
@@ -559,16 +638,20 @@ export type UnifySuggestion = {
 };
 
 /**
- * Marcas con gastos repartidos en varias categorias: se propone pasarlos
- * todos a la decision mas reciente de la marca.
+ * Marcas con gastos repartidos en varias categorias. El objetivo es la
+ * ultima decision del usuario para la marca; sin decision suya, la categoria
+ * con mas gastos. Lo que la revision automatica guardo no cuenta como
+ * decision: dos variantes creadas en la misma corrida no deben ganar por
+ * milisegundos.
  */
-async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
+async function getUnifySuggestions(userId: string, details: boolean): Promise<UnifySuggestion[]> {
   const rows = await db.execute<{
     key: string;
     brand: string;
     name: string;
     rule_category: number | null;
     updated_at: string;
+    decided: boolean;
     allow_mixed: boolean;
     expense_category: number | null;
     expense_category_name: string | null;
@@ -576,6 +659,7 @@ async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
   }>(sql`
     SELECT r.key, ${BRAND_SQL("r")} AS brand, coalesce(r.display_name, min(e.description)) AS name,
       r.category_id AS rule_category, r.updated_at, r.allow_mixed,
+      (r.reviewed_at IS NULL OR r.updated_at > r.reviewed_at + interval '2 seconds') AS decided,
       e.category_id AS expense_category, max(c.name) AS expense_category_name, count(*)::int AS count
     FROM merchant_rules r
     JOIN expenses e ON e.user_id = r.user_id
@@ -587,6 +671,7 @@ async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
 
   type Brand = {
     key: string;
+    keys: string[];
     name: string;
     target: number | null;
     targetAt: string;
@@ -595,16 +680,18 @@ async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
   };
   const byBrand = new Map<string, Brand>();
   for (const row of rows) {
-    const brand = byBrand.get(row.brand) ?? {
+    const brand: Brand = byBrand.get(row.brand) ?? {
       key: row.key,
+      keys: [],
       name: cleanMerchantName(row.name).name,
       target: null,
       targetAt: "",
       allowMixed: false,
       counts: new Map(),
     };
-    // La decision mas reciente de la marca es la categoria objetivo
-    if (row.rule_category !== null && String(row.updated_at) > brand.targetAt) {
+    if (!brand.keys.includes(row.key)) brand.keys.push(row.key);
+    // La decision mas reciente del usuario para la marca
+    if (row.decided && row.rule_category !== null && String(row.updated_at) > brand.targetAt) {
       brand.target = Number(row.rule_category);
       brand.targetAt = String(row.updated_at);
     }
@@ -623,16 +710,33 @@ async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
   );
   const suggestions: UnifySuggestion[] = [];
   for (const brand of byBrand.values()) {
+    const reason: UnifySuggestion["reason"] = brand.target !== null ? "decision" : "majority";
+    if (brand.target === null) {
+      // Sin decision: la categoria (existente) con mas gastos
+      let best = 0;
+      for (const [id, v] of brand.counts) {
+        if (id !== null && names.has(id) && v.count > best) {
+          best = v.count;
+          brand.target = id;
+        }
+      }
+    }
     if (brand.target === null || brand.allowMixed || !names.has(brand.target)) continue;
     const inTarget = brand.counts.get(brand.target)?.count ?? 0;
     const others = [...brand.counts.entries()].filter(([id]) => id !== brand.target);
     const mismatched = others.reduce((sum, [, v]) => sum + v.count, 0);
     // Solo si hay gastos con otra categoria: los vacios se llenan solos
     if (!others.some(([id]) => id !== null)) continue;
+    const target = brand.target;
     suggestions.push({
       key: brand.key,
       name: brand.name,
-      categoryName: names.get(brand.target)!,
+      categoryId: target,
+      categoryName: names.get(target)!,
+      reason,
+      items: details
+        ? (await expensesOfKeys(userId, brand.keys, 200)).filter((e) => e.categoryId !== target).slice(0, 100)
+        : [],
       total: mismatched + inTarget,
       mismatched,
       otherCategories: others.map(([, v]) => v.name ?? "Sin categoría"),
@@ -641,18 +745,59 @@ async function getUnifySuggestions(userId: string): Promise<UnifySuggestion[]> {
   return suggestions.sort((a, b) => b.mismatched - a.mismatched);
 }
 
-/** Unificar: todos los gastos de la marca pasan a su categoria mas reciente */
-export async function unifyBrand(userId: string, key: string) {
-  const keys = await brandKeys(userId, [key]);
-  const [latest] = await db
-    .select({ categoryId: merchantRules.categoryId })
-    .from(merchantRules)
-    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, keys), isNotNull(merchantRules.categoryId)))
-    .orderBy(desc(merchantRules.updatedAt))
-    .limit(1);
-  if (!latest?.categoryId) return { error: "No se encontró la categoría" };
-  await setBrandCategory(userId, keys, latest.categoryId, true);
+/** Unificar: todos los gastos de la marca pasan a la categoria de la sugerencia */
+export async function unifyBrand(userId: string, key: string, categoryId: number) {
+  const [own] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+  if (!own) return { error: "No se encontró la categoría" };
+  await setBrandCategory(userId, [key], categoryId, true);
   return { success: true };
+}
+
+/**
+ * Unificar solo los gastos elegidos. Los que el usuario desmarco se quedan en
+ * su categoria, y la variante del comercio que no se movio sigue con ella:
+ * "Costco Gas" en Transporte aunque "Costco" pase a Super.
+ */
+export async function unifySelected(userId: string, key: string, categoryId: number, expenseIds: number[]) {
+  const keys = await brandKeys(userId, [key]);
+  const [own] = await db
+    .select({ id: categories.id })
+    .from(categories)
+    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)));
+  if (!own) return { error: "Categoría no encontrada" };
+
+  if (expenseIds.length) {
+    await db
+      .update(expenses)
+      .set({ categoryId })
+      .where(
+        and(eq(expenses.userId, userId), inArray(expenses.id, expenseIds), sql`${MERCHANT_KEY_SQL} IN ${keys}`)
+      );
+  }
+  // Variantes con todos sus gastos ya en la categoria: la aprenden. Si queda
+  // alguna en otra, la marca puede quedar mezclada sin volver a preguntar.
+  const left = await db
+    .select({ key: sql<string>`${MERCHANT_KEY_SQL}`, categoryId: expenses.categoryId })
+    .from(expenses)
+    .where(and(eq(expenses.userId, userId), sql`${MERCHANT_KEY_SQL} IN ${keys}`, sql`${expenses.categoryId} IS DISTINCT FROM ${categoryId}`))
+    .groupBy(MERCHANT_KEY_SQL, expenses.categoryId);
+  const mixed = new Set(left.map((r) => r.key));
+  const done = keys.filter((k) => !mixed.has(k));
+  if (done.length) {
+    await db
+      .update(merchantRules)
+      .set({ categoryId, suggestedCategory: null, updatedAt: new Date() })
+      .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, done)));
+  }
+  await db
+    .update(merchantRules)
+    .set({ allowMixed: left.length > 0 })
+    .where(and(eq(merchantRules.userId, userId), inArray(merchantRules.key, keys)));
+  await applyRules(userId, { keys });
+  return { success: true, moved: expenseIds.length };
 }
 
 /** "Dejar así": la marca puede tener gastos en varias categorias */
