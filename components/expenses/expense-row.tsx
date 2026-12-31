@@ -16,6 +16,9 @@ export type ExpenseItem = {
   amount: number;
   date: Date | string;
   description: string | null;
+  /** Nombre limpio de la revision de comercios; la descripcion original se conserva */
+  displayName?: string | null;
+  isSubscription?: boolean;
   accountId: number;
   categoryId: number | null;
   categoryName: string | null;
@@ -30,7 +33,9 @@ export type EditOptions = {
 
 /** Datos de presentacion de un gasto: nombre limpio, agregador, tile y dia */
 export function describeExpense(expense: ExpenseItem, tileSize: 36 | 30 = 36) {
-  const { name, aggregator } = cleanMerchantName(expense.description);
+  const clean = cleanMerchantName(expense.description);
+  const name = expense.displayName || clean.name;
+  const aggregator = clean.aggregator;
   const style = getCategoryStyle(expense.categoryName);
   return {
     name,
@@ -40,6 +45,11 @@ export function describeExpense(expense: ExpenseItem, tileSize: 36 | 30 = 36) {
     tile: <CategoryTile color={style.color} icon={style.icon} label={initialOf(name)} size={tileSize} />,
     day: dbDateToInputValue(expense.date),
   };
+}
+
+/** "Nu Credito · Suscripción" para los cargos confirmados como suscripcion */
+function withSubscription(subtitle: string, expense: ExpenseItem) {
+  return expense.isSubscription ? `${subtitle} · Suscripción` : subtitle;
 }
 
 export function expenseForEdit(expense: ExpenseItem) {
@@ -71,7 +81,7 @@ export function ExpenseRow({
       stretch={stretch}
       leading={info.tile}
       title={info.name}
-      subtitle={subtitle}
+      subtitle={withSubscription(subtitle, expense)}
       trailing={
         <Money
           value={expense.amount}
@@ -170,7 +180,7 @@ export function SwipeExpenseRow({
         static
         leading={info.tile}
         title={info.name}
-        subtitle={subtitle}
+        subtitle={withSubscription(subtitle, expense)}
         trailing={<Money value={expense.amount} sign="negative" className="text-[16px] font-semibold" />}
       />
     </SwipeRow>

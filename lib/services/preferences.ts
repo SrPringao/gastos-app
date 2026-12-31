@@ -16,6 +16,8 @@ export type UserPreferencesData = {
   mobileNavHrefs: string[] | null;
   /** null = automatica (saldos si hay alguno; si no, gastado) */
   accountsView: AccountsView | null;
+  /** Las suscripciones confirmadas suman al gasto del mes y al presupuesto */
+  subscriptionsInTotal: boolean;
 };
 
 export const DEFAULT_PREFERENCES: UserPreferencesData = {
@@ -24,6 +26,7 @@ export const DEFAULT_PREFERENCES: UserPreferencesData = {
   hideNetWorthAmounts: false,
   mobileNavHrefs: null,
   accountsView: null,
+  subscriptionsInTotal: true,
 };
 
 export async function getUserPreferences(
@@ -44,6 +47,7 @@ export async function getUserPreferences(
     hideNetWorthAmounts: row.hideNetWorthAmounts,
     mobileNavHrefs: row.mobileNavItems ?? null,
     accountsView: (row.accountsView as AccountsView | null) ?? null,
+    subscriptionsInTotal: row.subscriptionsInTotal,
   };
 }
 

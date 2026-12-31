@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
 import { accounts, categories, expenses } from "@/lib/db/schema";
+import { RECENT_EXPENSES_PAGE_SIZE } from "@/lib/dashboard-metrics";
 import { todayDateString } from "@/lib/utils/dates";
+import { countedExpensesFilter } from "@/lib/services/merchants";
 import { and, desc, eq, sql } from "drizzle-orm";
 
 function getMonthBounds(year?: number, month?: number, monthKey?: string) {
@@ -40,6 +42,7 @@ export async function getTotalSpentThisMonth(
   userId: string,
   monthKey?: string
 ) {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
 
   const result = await db
@@ -50,6 +53,7 @@ export async function getTotalSpentThisMonth(
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`
       )
@@ -59,6 +63,7 @@ export async function getTotalSpentThisMonth(
 }
 
 export async function getSpentOnDate(userId: string, dateStr: string) {
+  const counted = await countedExpensesFilter(userId);
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     return { total: 0, count: 0 };
   }
@@ -72,6 +77,7 @@ export async function getSpentOnDate(userId: string, dateStr: string) {
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         sql`DATE(${expenses.date}) = ${dateStr}::date`
       )
     );
@@ -136,6 +142,7 @@ export async function getSpentByAccountThisMonth(
   userId: string,
   monthKey?: string
 ) {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
 
   return db
@@ -151,6 +158,7 @@ export async function getSpentByAccountThisMonth(
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         eq(accounts.isPlaceholder, false),
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`
@@ -162,6 +170,7 @@ export async function getSpentByAccountThisMonth(
 
 /** Total y cantidad de gastos de cada dia del mes */
 export async function getSpentByDayThisMonth(userId: string, monthKey?: string) {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
   return db
     .select({
@@ -173,6 +182,7 @@ export async function getSpentByDayThisMonth(userId: string, monthKey?: string) 
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`
       )
@@ -183,7 +193,8 @@ export async function getSpentByDayThisMonth(userId: string, monthKey?: string) 
 export async function getRecentExpenses(
   userId: string,
   limit = 5,
-  monthKey?: string
+  monthKey?: string,
+  offset = 0
 ) {
   const baseWhere = eq(expenses.userId, userId);
   const bounds = monthKey
@@ -202,6 +213,8 @@ export async function getRecentExpenses(
       amount: expenses.amount,
       date: expenses.date,
       description: expenses.description,
+      displayName: expenses.displayName,
+      isSubscription: expenses.isSubscription,
       accountId: expenses.accountId,
       categoryId: expenses.categoryId,
       categoryName: categories.name,
@@ -217,13 +230,29 @@ export async function getRecentExpenses(
       desc(expenses.createdAt),
       desc(expenses.id)
     )
-    .limit(limit);
+    .limit(limit)
+    .offset(offset);
+}
+
+/** Primera tanda (o la siguiente) y si quedan mas gastos del mes */
+export async function getRecentExpensesPage(
+  userId: string,
+  monthKey: string | undefined,
+  offset: number,
+  limit = RECENT_EXPENSES_PAGE_SIZE
+) {
+  const rows = await getRecentExpenses(userId, limit + 1, monthKey, offset);
+  return {
+    expenses: rows.slice(0, limit),
+    hasMore: rows.length > limit,
+  };
 }
 
 export async function getSpentByCategoryThisMonth(
   userId: string,
   monthKey?: string
 ) {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
 
   return db
@@ -237,6 +266,7 @@ export async function getSpentByCategoryThisMonth(
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`
       )
@@ -249,6 +279,7 @@ export async function getSpentByMonthLastNMonths(
   n: number,
   endMonthKey?: string
 ) {
+  const counted = await countedExpensesFilter(userId);
   const baseDate = endMonthKey && /^\d{4}-\d{2}$/.test(endMonthKey)
     ? (() => {
         const [y, m] = endMonthKey.split("-").map(Number);
@@ -272,6 +303,7 @@ export async function getSpentByMonthLastNMonths(
       .where(
         and(
           eq(expenses.userId, userId),
+          counted,
           sql`DATE(${expenses.date}) >= ${start}::date`,
           sql`DATE(${expenses.date}) <= ${end}::date`
         )
@@ -292,6 +324,7 @@ export async function getExpenseCountThisMonth(
   userId: string,
   monthKey?: string
 ) {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
 
   const result = await db
@@ -302,6 +335,7 @@ export async function getExpenseCountThisMonth(
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`
       )
@@ -322,6 +356,7 @@ export async function getDailySpentByAccountThisMonth(
   userId: string,
   monthKey?: string
 ): Promise<DailyAccountSpend[]> {
+  const counted = await countedExpensesFilter(userId);
   const { start, end } = getMonthBounds(undefined, undefined, monthKey);
 
   const rows = await db
@@ -337,6 +372,7 @@ export async function getDailySpentByAccountThisMonth(
     .where(
       and(
         eq(expenses.userId, userId),
+        counted,
         eq(accounts.isPlaceholder, false),
         sql`DATE(${expenses.date}) >= ${start}::date`,
         sql`DATE(${expenses.date}) <= ${end}::date`

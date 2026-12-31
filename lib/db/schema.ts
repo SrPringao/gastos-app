@@ -131,6 +131,10 @@ export const expenses = pgTable("expenses", {
   // Monto antes de la primera edicion (ej. solo pones tu parte): asi la
   // notificacion del banco, que trae el total, se reconoce como este gasto
   originalAmount: integer("original_amount"),
+  // Nombre limpio del comercio ("OXXO"); la descripcion original se conserva
+  displayName: text("display_name"),
+  // Confirmado como suscripcion (merchant_rules.subscription = "yes")
+  isSubscription: boolean("is_subscription").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });
 
@@ -389,6 +393,8 @@ export const userPreferences = pgTable("user_preferences", {
   defaultBudget: integer("default_budget"),
   // Vista de "Cuentas" en Inicio: saldos de Patrimonio o gastado del mes. Null = automatica
   accountsView: text("accounts_view", { enum: ["balance", "spent"] }),
+  // Las suscripciones suman al gasto del mes y al presupuesto
+  subscriptionsInTotal: boolean("subscriptions_in_total").default(true).notNull(),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
 }, (table) => ({
@@ -575,3 +581,23 @@ export const scheduledPush = pgTable("scheduled_push", {
   event: text("event").notNull(),
   sentOn: date("sent_on", { mode: "string" }).notNull(),
 }, (t) => [primaryKey({ columns: [t.userId, t.event] })]);
+
+// Lo aprendido de cada comercio de un usuario. key = descripcion normalizada
+// (merchantKey). Lo llena la revision nocturna de comercios y las
+// correcciones del usuario; se aplica al instante a cada gasto nuevo.
+export const merchantRules = pgTable("merchant_rules", {
+  id: serial("id").primaryKey(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  displayName: text("display_name"),
+  categoryId: integer("category_id").references(() => categories.id, { onDelete: "set null" }),
+  // Categoria principal que el usuario aun no tiene: se sugiere crearla
+  suggestedCategory: text("suggested_category"),
+  // suggested: la IA cree que es suscripcion y falta confirmarlo
+  subscription: text("subscription", { enum: ["suggested", "yes", "no"] }),
+  reviewedAt: timestamp("reviewed_at"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (t) => [uniqueIndex("merchant_rules_user_key_unique").on(t.userId, t.key)]);
+
+export type MerchantRule = typeof merchantRules.$inferSelect;

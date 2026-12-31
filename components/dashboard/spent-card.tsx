@@ -65,7 +65,7 @@ export function SpentCard({
         <div className={cn("flex flex-col", isDesktop ? "gap-[18px]" : "gap-[18px]")}>
           <SegmentedBar
             ariaLabel={ariaLabel}
-            segments={segments.map((s) => ({ key: s.key, share: s.share, tone: s.tone }))}
+            segments={segments.map((s) => ({ key: s.key, share: s.share, tone: s.tone, color: s.color }))}
           />
           <Legend
             layout={isDesktop ? "grid" : "list"}
@@ -75,6 +75,7 @@ export function SpentCard({
               total: s.total,
               percent: s.percent,
               tone: s.tone,
+              color: s.color,
             }))}
             onSelect={(item) => {
               // "Otras" agrupa varias cuentas: no tiene un detalle unico

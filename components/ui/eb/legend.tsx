@@ -1,7 +1,7 @@
 import { cn } from "@/lib/utils";
 import type { PrivacyScope } from "@/components/privacy";
 import { Money } from "./money";
-import { SEGMENT_DOT_COLORS, type SegmentTone } from "./tones";
+import { segmentDotColor, type SegmentTone } from "./tones";
 
 export type LegendItem = {
   key: string;
@@ -10,14 +10,15 @@ export type LegendItem = {
   total: number;
   percent?: number;
   tone: SegmentTone;
+  color?: string | null;
 };
 
-function Dot({ tone }: { tone: SegmentTone }) {
+function Dot({ tone, color }: { tone: SegmentTone; color?: string | null }) {
   return (
     <span
       aria-hidden="true"
       className="size-2 shrink-0 rounded-full"
-      style={{ background: SEGMENT_DOT_COLORS[tone] }}
+      style={{ background: segmentDotColor(tone, color) }}
     />
   );
 }
@@ -60,7 +61,7 @@ export function Legend({
       <div className={cn("flex flex-col gap-2.5", className)}>
         {items.map((item) => (
           <div key={item.key} className="flex items-center gap-2 text-[15px]">
-            <Dot tone={item.tone} />
+            <Dot tone={item.tone} color={item.color} />
             {nameButton(item, "min-w-0 flex-1")}
             <Money value={item.total} private={privacyScope} className="font-semibold" />
           </div>
@@ -77,7 +78,7 @@ export function Legend({
       {items.map((item) => (
         <div key={item.key} className="flex min-w-0 flex-col gap-1">
           <div className="text-eb-text-secondary flex items-center gap-2 text-[13px]">
-            <Dot tone={item.tone} />
+            <Dot tone={item.tone} color={item.color} />
             {nameButton(item, "min-w-0")}
           </div>
           <div className="text-[17px] font-semibold">

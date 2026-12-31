@@ -9,6 +9,7 @@ import { AccountThumb } from "@/components/ui/eb/account-card";
 import { ActionSheet } from "@/components/ui/eb/sheet";
 import type { PickerMethod } from "@/components/ui/eb/form-kit";
 import { CardEndingsSheet, type CardWithEndings } from "./card-endings-sheet";
+import { MerchantSuggestions } from "./merchant-suggestions";
 import { ProposalEditor, type ProposalDraft } from "./proposal-editor";
 import { showToast } from "@/components/ui/eb/toast";
 import { findCategory } from "@/lib/category-catalog";
@@ -16,6 +17,7 @@ import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth, formatLongDay } from "@/lib/utils/dates";
 import { cn } from "@/lib/utils";
 import type { PendingProposal } from "@/lib/services/expense-proposals";
+import type { CategorySuggestion, SubscriptionSuggestion } from "@/lib/services/merchants";
 
 async function post<T>(body: unknown): Promise<T | null> {
   try {
@@ -145,8 +147,11 @@ export function ReviewView({
   accounts,
   categories,
   cards,
+  suggestions,
 }: {
   proposals: PendingProposal[];
+  /** Categorias por crear y suscripciones por confirmar (revision de comercios) */
+  suggestions: { categories: CategorySuggestion[]; subscriptions: SubscriptionSuggestion[] };
   accounts: PickerMethod[];
   categories: { id: number; name: string }[];
   /** Tarjetas (sin efectivo) con sus terminaciones guardadas */
@@ -323,6 +328,8 @@ export function ReviewView({
       </header>
 
       {setup}
+
+      <MerchantSuggestions categories={suggestions.categories} subscriptions={suggestions.subscriptions} />
 
       {items.length === 0 ? (
         <EbCard size="list" className="flex flex-col items-center gap-2 px-6 py-12 text-center">

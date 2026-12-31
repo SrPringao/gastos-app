@@ -12,6 +12,7 @@ import { SpentKpi, TransactionsKpi, LargestKpi } from "@/components/expenses/exp
 import { DailySpendCard } from "@/components/expenses/daily-spend-chart";
 import { DayExpensesModal } from "@/components/expenses-dashboard/day-expenses-modal";
 import { PaceCard } from "@/components/expenses/pace-card";
+import { SubscriptionsCard } from "@/components/subscriptions/subscriptions-card";
 import { HistoryDesktop, HistoryMobile, MobileFilterControls } from "@/components/expenses/expenses-history";
 import { useExpenseFilters } from "@/components/expenses/use-expense-filters";
 import {
@@ -23,6 +24,7 @@ import {
 } from "@/lib/expenses-metrics";
 import { formatLongDay, monthName } from "@/lib/utils/dates";
 import type { Account, Category } from "@/lib/db/schema";
+import type { SubscriptionsSummary } from "@/lib/services/merchants";
 
 /**
  * Pagina Gastos (Gastos.dc.html / Phone-Gastos.dc.html). Un solo estado
@@ -34,6 +36,7 @@ export function ExpensesView({
   accounts,
   categories,
   budget,
+  subscriptions,
   monthKey,
   today,
   initialAccountId,
@@ -42,6 +45,7 @@ export function ExpensesView({
   accounts: Account[];
   categories: Category[];
   budget: number | null;
+  subscriptions: SubscriptionsSummary;
   monthKey: string;
   today: string;
   /** Filtro inicial por metodo (?method=<id>) */
@@ -60,10 +64,13 @@ export function ExpensesView({
   }, [initialAccountId]);
   const activeAccounts = accounts.filter((a) => !a.archivedAt);
   const month = monthName(monthKey);
-  const accountTotals = buildAccountTotals(expenses);
-  const stats = buildMonthStats(expenses, monthKey, today);
-  const series = buildDailySeries(expenses, monthKey, today, accountTotals);
-  const pace = buildPace({ expenses, budget, monthKey, today });
+  // Si las suscripciones no cuentan, salen de los KPIs, la grafica y el ritmo;
+  // el Historial las sigue mostrando, marcadas como suscripcion
+  const counted = subscriptions.counted ? expenses : expenses.filter((e) => !e.isSubscription);
+  const accountTotals = buildAccountTotals(counted);
+  const stats = buildMonthStats(counted, monthKey, today);
+  const series = buildDailySeries(counted, monthKey, today, accountTotals);
+  const pace = buildPace({ expenses: counted, budget, monthKey, today });
   // Por defecto se resalta el dia con mayor gasto; tocar uno lo cambia
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const selectedDay =
@@ -144,6 +151,7 @@ export function ExpensesView({
           </div>
           <DailySpendCard variant="mobile" series={series} selected={selectedDay} onSelect={selectDay} />
           <PaceCard variant="mobile" pace={pace} monthKey={monthKey} />
+          <SubscriptionsCard variant="mobile" summary={subscriptions} monthLabel={month.toLocaleLowerCase("es-MX")} />
           <HistoryMobile {...historyProps} />
         </div>
       </div>
@@ -183,6 +191,11 @@ export function ExpensesView({
               className="col-span-12 min-[1000px]:col-span-7"
             />
             <PaceCard pace={pace} monthKey={monthKey} className="col-span-12 min-[1000px]:col-span-5" />
+            <SubscriptionsCard
+              summary={subscriptions}
+              monthLabel={month.toLocaleLowerCase("es-MX")}
+              className="col-span-12"
+            />
 
             <HistoryDesktop {...historyProps} className="col-span-12" />
           </div>

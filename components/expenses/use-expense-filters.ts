@@ -35,7 +35,7 @@ export function useExpenseFilters(
     if (q) {
       result = result.filter((e) => {
         const raw = (e.description ?? "").toLocaleLowerCase("es-MX");
-        const clean = cleanMerchantName(e.description).name.toLocaleLowerCase("es-MX");
+        const clean = (e.displayName || cleanMerchantName(e.description).name).toLocaleLowerCase("es-MX");
         return raw.includes(q) || clean.includes(q);
       });
     }

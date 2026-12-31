@@ -2,13 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
-import { SEGMENT_STYLES, type SegmentTone } from "./tones";
+import { segmentStyle, type SegmentTone } from "./tones";
 
 export type BarSegment = {
   key: string;
   /** % del total (0..100) */
   share: number;
   tone: SegmentTone;
+  /** Color guardado de la cuenta; si falta, se usa el tono */
+  color?: string | null;
 };
 
 type SegmentedBarProps = {
@@ -61,7 +63,7 @@ export function SegmentedBar({
         }}
       >
         {segments.map((segment) => {
-          const style = SEGMENT_STYLES[segment.tone];
+          const style = segmentStyle(segment.tone, segment.color);
           return (
             <div
               key={segment.key}

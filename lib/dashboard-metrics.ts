@@ -8,6 +8,9 @@ import { dbDateToInputValue } from "@/lib/utils/dates";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/** Tanda inicial y de cada carga al llegar al final de Recientes */
+export const RECENT_EXPENSES_PAGE_SIZE = 10;
+
 // ---------------------------------------------------------------------------
 // Fechas
 // ---------------------------------------------------------------------------
@@ -54,6 +57,7 @@ export function formatDaysUntil(days: number): string {
 export type SpendByAccountRow = {
   accountId: number;
   accountName: string;
+  accountColor?: string | null;
   total: number;
 };
 
@@ -68,6 +72,8 @@ export type SpendSegment = {
   /** % exacto, para el ancho de la barra */
   share: number;
   tone: SpendSegmentTone;
+  /** Color guardado de la cuenta (null en "Otras" o si no tiene) */
+  color: string | null;
 };
 
 const SEGMENT_TONES: SpendSegmentTone[] = ["accent", "green", "purple"];
@@ -94,6 +100,7 @@ export function buildSpendSegments(
     percent: Math.round((row.total / total) * 100),
     share: (row.total / total) * 100,
     tone: SEGMENT_TONES[index] ?? "gray",
+    color: row.accountColor ?? null,
   }));
 
   if (rest.length > 0) {
@@ -105,6 +112,7 @@ export function buildSpendSegments(
       percent: Math.round((restTotal / total) * 100),
       share: (restTotal / total) * 100,
       tone: "gray",
+      color: null,
     });
   }
 

@@ -23,7 +23,7 @@ async function main() {
   assert.equal(notificationSchema.safeParse({ ...defaultNotifications, today: "false" }).success, false);
   // Las tareas las dispara Coolify (PUSH.md): Vercel no debe programar ninguna
   assert.equal("crons" in config || "schedules" in config, false);
-  for (const route of ["bank-review", "bank-review-day", "card-payments", "daily-summary", "review-reminder/[moment]"]) {
+  for (const route of ["bank-review", "bank-review-day", "card-payments", "daily-summary", "merchant-review", "review-reminder/[moment]"]) {
     assert.ok(existsSync(`app/api/cron/${route}/route.ts`), route);
   }
   console.log("Pruebas de horarios y avisos correctas.");

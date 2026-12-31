@@ -12,6 +12,8 @@ export type MonthExpense = {
   amount: number;
   date: Date | string;
   description: string | null;
+  displayName?: string | null;
+  isSubscription?: boolean;
   accountId: number;
   accountName: string;
   accountColor?: string | null;
@@ -19,7 +21,7 @@ export type MonthExpense = {
   categoryName: string | null;
 };
 
-/** Tonos por cuenta en orden de gasto del mes; de la 4a en adelante, gris */
+/** Tono de respaldo si la cuenta no tiene color guardado */
 type AccountTone = SpendSegmentTone;
 const TONES: AccountTone[] = ["accent", "green", "purple"];
 
@@ -45,24 +47,32 @@ export type AccountTotal = {
   /** % del gasto del mes (0..100) */
   share: number;
   tone: AccountTone;
+  /** Color guardado de la cuenta; null si no tiene */
+  color: string | null;
 };
 
 export function buildAccountTotals(expenses: MonthExpense[]): AccountTotal[] {
-  const byAccount = new Map<number, { accountName: string; total: number; count: number }>();
+  const byAccount = new Map<number, { accountName: string; accountColor: string | null; total: number; count: number }>();
   for (const e of expenses) {
-    const current = byAccount.get(e.accountId) ?? { accountName: e.accountName, total: 0, count: 0 };
+    const current = byAccount.get(e.accountId) ?? {
+      accountName: e.accountName,
+      accountColor: e.accountColor ?? null,
+      total: 0,
+      count: 0,
+    };
     current.total += e.amount;
     current.count += 1;
     byAccount.set(e.accountId, current);
   }
   const total = expenses.reduce((sum, e) => sum + e.amount, 0);
   return [...byAccount.entries()]
-    .map(([accountId, v]) => ({ accountId, ...v }))
+    .map(([accountId, { accountColor, ...v }]) => ({ accountId, accountColor, ...v }))
     .sort((a, b) => b.total - a.total)
-    .map((row, index) => ({
+    .map(({ accountColor, ...row }, index) => ({
       ...row,
       share: total > 0 ? (row.total / total) * 100 : 0,
       tone: TONES[index] ?? "gray",
+      color: accountColor,
     }));
 }
 
@@ -116,7 +126,7 @@ export function niceStep(value: number): number {
   return step * magnitude;
 }
 
-export type DaySegment = { key: string; tone: AccountTone; total: number };
+export type DaySegment = { key: string; tone: AccountTone; color: string | null; total: number };
 
 export type DayPoint = {
   day: number;
@@ -125,7 +135,7 @@ export type DayPoint = {
   /** De abajo hacia arriba, en orden de gasto del mes */
   segments: DaySegment[];
   /** Desglose completo por cuenta (tooltip) */
-  byAccount: { accountName: string; total: number; tone: AccountTone }[];
+  byAccount: { accountName: string; total: number; tone: AccountTone; color: string | null }[];
   isFuture: boolean;
   isToday: boolean;
 };
@@ -137,8 +147,8 @@ export type DailySeries = {
   axisStep: number;
   /** Dia con mayor gasto (seleccionado por defecto) */
   peakDate: string | null;
-  /** Leyenda: hasta 3 cuentas + "Otras" */
-  legend: { key: string; label: string; tone: AccountTone }[];
+  /** Leyenda: una entrada por cuenta con gasto, en orden de gasto */
+  legend: { key: string; label: string; tone: AccountTone; color: string | null }[];
 };
 
 export function buildDailySeries(
@@ -148,6 +158,7 @@ export function buildDailySeries(
   accountTotals = buildAccountTotals(expenses)
 ): DailySeries {
   const toneOf = new Map(accountTotals.map((a) => [a.accountId, a.tone]));
+  const colorOf = new Map(accountTotals.map((a) => [a.accountId, a.color]));
   const order = new Map(accountTotals.map((a, i) => [a.accountId, i]));
   const nameOf = new Map(accountTotals.map((a) => [a.accountId, a.accountName]));
   const count = daysInMonth(monthKey);
@@ -183,27 +194,24 @@ export function buildDailySeries(
       accountName: nameOf.get(id) ?? "",
       total,
       tone: toneOf.get(id) ?? "gray",
+      color: colorOf.get(id) ?? null,
     }));
-    // Las cuentas grises (4a en adelante) se apilan juntas
-    const segments: DaySegment[] = [];
-    for (const [id, total] of accounts) {
-      const tone = toneOf.get(id) ?? "gray";
-      const key = tone === "gray" ? "others" : String(id);
-      const existing = segments.find((s) => s.key === key);
-      if (existing) existing.total += total;
-      else segments.push({ key, tone, total });
-    }
-    point.segments = segments;
+    point.segments = accounts.map(([id, total]) => ({
+      key: String(id),
+      tone: toneOf.get(id) ?? "gray",
+      color: colorOf.get(id) ?? null,
+      total,
+    }));
   }
 
   const peak = days.reduce<DayPoint | null>((max, d) => (d.total > (max?.total ?? 0) ? d : max), null);
   const axisStep = niceStep((peak?.total ?? 0) / 3);
-  const legend = accountTotals
-    .filter((a) => a.tone !== "gray")
-    .map((a) => ({ key: String(a.accountId), label: a.accountName, tone: a.tone }));
-  if (accountTotals.some((a) => a.tone === "gray")) {
-    legend.push({ key: "others", label: "Otras", tone: "gray" });
-  }
+  const legend = accountTotals.map((a) => ({
+    key: String(a.accountId),
+    label: a.accountName,
+    tone: a.tone,
+    color: a.color,
+  }));
 
   return { days, axisMax: axisStep * 3, axisStep, peakDate: peak?.date ?? null, legend };
 }

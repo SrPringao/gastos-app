@@ -235,6 +235,7 @@ La app sigue en Vercel, pero ya no usa Vercel Schedules (en Hobby arrancaban has
 | bank-review-day | `0 10-22/2 * * *` | `/api/cron/bank-review-day` |
 | review-reminder-evening | `0 19 * * *` | `/api/cron/review-reminder/evening` |
 | daily-summary | `0 22 * * *` | `/api/cron/daily-summary` |
+| merchant-review | `0 3 * * *` | `/api/cron/merchant-review` |
 | bank-review | `59 23 * * *` | `/api/cron/bank-review` |
 
 Comando de cada tarea (cambia solo la ruta):
@@ -250,3 +251,15 @@ Los horarios siguen America/Mexico_City. La revisión diurna corre cada dos hora
 A las 8 h, card-payments agrupa las fechas de pago de tarjetas de crédito activas por usuario. Omite fechas marcadas como pagadas y usa el día configurado, sin consultar saldos bancarios. Configuración → Preferencias permite ajustar los avisos de hoy, mañana y dentro de tres días. Se necesita una suscripción push activa.
 
 Para probar fechas y filtros sin enviar avisos ejecuta `npx tsx scripts/test-schedules.ts`.
+
+## Revisión de comercios (3:00)
+
+`merchant-review` no manda avisos. Toma los comercios de los últimos 120 días que aún no se revisan y le pide a la IA, en una llamada por usuario (hasta 80 comercios), nombre limpio, categoría y si parece suscripción. Lo guarda en `merchant_rules`, la memoria por comercio:
+
+- Nombre limpio: se aplica solo en `expenses.display_name`; la descripción original no se toca.
+- Categoría: si el usuario ya tiene una adecuada, se asigna a los gastos sin categoría de ese comercio. Si no, queda como sugerencia en Por revisar para crearla con un toque.
+- Suscripción: se sugiere si la IA lo cree o si el cargo se repite cada mes con monto parecido (`isMonthlyCharge`). Solo cuenta como suscripción cuando el usuario la confirma.
+
+Cada gasto nuevo usa al instante lo aprendido (`createExpense`). Elegir una categoría a mano también se recuerda para ese comercio. La preferencia `subscriptions_in_total` decide si las suscripciones confirmadas suman al gasto del mes, al presupuesto y a sus avisos.
+
+Antes del primer despliegue ejecuta `node scripts/migrate-merchant-rules.mjs`. Para probar sin base ni IA: `npx tsx scripts/test-merchants.ts`.

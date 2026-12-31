@@ -66,6 +66,8 @@ export function AdminTasks({ recipients, currentId }: { recipients: Recipient[];
       const stats = [
         "users" in response && `Usuarios evaluados: ${response.users}`,
         "proposals" in response && `Propuestas nuevas: ${response.proposals}`,
+        "merchants" in response && `Comercios revisados: ${response.merchants}`,
+        "subscriptions" in response && `Suscripciones sugeridas: ${response.subscriptions}`,
         "notified" in response && `Usuarios notificados: ${response.notified}`,
         "skipped" in response && `Omitidos: ${response.skipped}`,
         "failed" in response && `Fallos: ${response.failed}`,
@@ -202,7 +204,7 @@ export function AdminTasks({ recipients, currentId }: { recipients: Recipient[];
         message={[
           `${tasks[task][0]}: se ejecutará para todas las cuentas aplicables, respetando sus preferencias.`,
           "Los avisos enviados ahora pueden sustituir los del horario habitual.",
-          task.startsWith("bank-review") && "Puede generar consumo de IA.",
+          (task.startsWith("bank-review") || task === "merchant-review") && "Puede generar consumo de IA.",
         ]
           .filter(Boolean)
           .join(" ")}

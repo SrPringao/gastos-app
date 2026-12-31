@@ -37,7 +37,15 @@ export async function PATCH(request: NextRequest) {
       hideNetWorthAmounts?: boolean;
       mobileNavHrefs?: string[] | null;
       accountsView?: "balance" | "spent" | null;
+      subscriptionsInTotal?: boolean;
     } = {};
+
+    if (body.subscriptionsInTotal !== undefined) {
+      if (typeof body.subscriptionsInTotal !== "boolean") {
+        return NextResponse.json({ error: "subscriptionsInTotal invalido" }, { status: 400 });
+      }
+      updates.subscriptionsInTotal = body.subscriptionsInTotal;
+    }
 
     if (body.notifications !== undefined) {
       const parsed = notificationSchema.safeParse(body.notifications);

@@ -5,6 +5,7 @@ export const tasks = {
   "daily-summary": ["Resumen diario", "Envía el total registrado hasta este momento a quienes tengan gastos hoy."],
   "review-reminder-morning": ["Recordatorio de la mañana", "Recuerda los gastos pendientes de aprobación."],
   "review-reminder-evening": ["Recordatorio de la tarde", "Envía el segundo recordatorio de gastos por aprobar."],
+  "merchant-review": ["Revisión de comercios con IA", "Limpia nombres, asigna categorías que ya existen y detecta suscripciones de comercios nuevos. No envía avisos."],
 } as const;
 
 export type TaskName = keyof typeof tasks;

@@ -6,6 +6,7 @@ import { getAccountByName } from "@/lib/services/accounts";
 import { getTotalSpentThisMonth } from "@/lib/services/dashboard";
 import { notifyBudgetMilestone } from "@/lib/services/push-notifications";
 import { applyExpenseToSyncedNetWorth } from "@/lib/services/net-worth";
+import { applyRulesToExpense, learnCategory, subscriptionsCounted } from "@/lib/services/merchants";
 
 function monthKeyFromExpenseDate(date: string | Date): string | null {
   if (typeof date === "string") {
@@ -95,7 +96,17 @@ export async function createExpense(userId: string, input: CreateExpenseInput) {
     })
     .returning();
 
+  // Lo aprendido del comercio (nombre limpio, categoria, suscripcion) se
+  // aplica al instante; una categoria elegida a mano se recuerda.
+  let excluded = false;
   if (created) {
+    try {
+      if (categoryId) await learnCategory(userId, created.description, categoryId);
+      const { isSubscription } = await applyRulesToExpense(userId, created.id);
+      excluded = isSubscription && !(await subscriptionsCounted(userId));
+    } catch (error) {
+      console.error("[merchants] aplicar reglas:", error);
+    }
     await applyExpenseToSyncedNetWorth({
       userId,
       accountId: resolvedAccountId,
@@ -105,7 +116,8 @@ export async function createExpense(userId: string, input: CreateExpenseInput) {
   }
 
   const monthKey = monthKeyFromExpenseDate(date);
-  if (monthKey) {
+  // Una suscripcion que no cuenta no mueve el presupuesto
+  if (monthKey && !excluded) {
     const newSpent = await getTotalSpentThisMonth(userId, monthKey);
     await maybeNotifyBudget(userId, monthKey, newSpent - amountCents, newSpent);
   }
@@ -184,6 +196,8 @@ export async function getExpensesWithDetails(
       amount: expenses.amount,
       date: expenses.date,
       description: expenses.description,
+      displayName: expenses.displayName,
+      isSubscription: expenses.isSubscription,
       accountId: expenses.accountId,
       categoryId: expenses.categoryId,
       accountName: accounts.name,
@@ -235,8 +249,18 @@ export async function updateExpense(
       ...(categoryId !== undefined && { categoryId: categoryId ?? null }),
       ...(date !== undefined && { date: new Date(date) }),
       ...(description !== undefined && { description: description || null }),
+      // Otra descripcion es otro comercio: el nombre limpio se recalcula
+      ...(description !== undefined && description !== existing.description && { displayName: null, isSubscription: false }),
     })
     .where(eq(expenses.id, id));
+
+  try {
+    const finalDescription = description !== undefined ? description || null : existing.description;
+    if (categoryId) await learnCategory(userId, finalDescription, categoryId);
+    if (description !== undefined && description !== existing.description) await applyRulesToExpense(userId, id);
+  } catch (error) {
+    console.error("[merchants] aprender del gasto:", error);
+  }
 
   const newAmountCents =
     amount !== undefined ? Math.round(amount * 100) : existing.amount;

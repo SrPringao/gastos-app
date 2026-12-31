@@ -10,7 +10,7 @@ import { getNetWorthEntries } from "@/lib/services/net-worth";
 import {
   getTotalSpentThisMonth,
   getSpentByAccountThisMonth,
-  getRecentExpenses,
+  getRecentExpensesPage,
   getSpentByDayThisMonth,
 } from "@/lib/services/dashboard";
 import {
@@ -31,6 +31,8 @@ import {
 } from "@/lib/utils/dates";
 import { PendingReviewBanner } from "@/components/review/pending-review-banner";
 import { countPendingProposals } from "@/lib/services/expense-proposals";
+import { countMerchantSuggestions, getSubscriptionsSummary } from "@/lib/services/merchants";
+import { SubscriptionsCard } from "@/components/subscriptions/subscriptions-card";
 import { NewExpenseButton } from "@/components/dashboard/new-expense-button";
 import {
   MonthSwitcher,
@@ -76,23 +78,27 @@ export default async function DashboardPage({
     categories,
     totalSpent,
     spentByAccount,
-    recentExpenses,
+    recentPage,
     spentByDay,
     budget,
     netWorthEntries,
     defaultBudget,
     pendingReview,
+    subscriptions,
+    suggestionCount,
   ] = await Promise.all([
     getAccounts(userId, { includeArchived: true }),
     getCategories(userId),
     getTotalSpentThisMonth(userId, monthKey),
     getSpentByAccountThisMonth(userId, monthKey),
-    getRecentExpenses(userId, 5, monthKey),
+    getRecentExpensesPage(userId, monthKey, 0),
     getSpentByDayThisMonth(userId, monthKey),
     getMonthlyBudget(userId, monthKey),
     getNetWorthEntries(userId),
     getDefaultBudget(userId),
     countPendingProposals(userId),
+    getSubscriptionsSummary(userId, monthKey),
+    countMerchantSuggestions(userId),
   ]);
   // Archivados: fuera de "Agregar gasto" y de los resumenes, pero sus
   // gastos se pueden seguir editando.
@@ -184,7 +190,7 @@ export default async function DashboardPage({
             </header>
           </MobileHeader>
 
-          <PendingReviewBanner count={pendingReview} />
+          <PendingReviewBanner count={pendingReview} suggestions={suggestionCount} />
 
           <SpentCard
             variant="mobile"
@@ -208,13 +214,21 @@ export default async function DashboardPage({
           </div>
 
           <RecentExpensesMobile
-            expenses={recentExpenses}
+            expenses={recentPage.expenses}
+            hasMore={recentPage.hasMore}
+            monthKey={monthKey}
             accounts={editAccounts}
             categories={editCategories}
             dayTotals={dayTotals}
           />
 
           <AccountsCarousel balanceItems={accountBalances} spendItems={spendItems} monthLabel={month} />
+
+          <SubscriptionsCard
+            variant="mobile"
+            summary={subscriptions}
+            monthLabel={month.toLocaleLowerCase("es-MX")}
+          />
         </div>
       </div>
 
@@ -238,7 +252,7 @@ export default async function DashboardPage({
             </div>
           </header>
 
-          <PendingReviewBanner count={pendingReview} />
+          <PendingReviewBanner count={pendingReview} suggestions={suggestionCount} />
 
           <div className="grid grid-cols-12 items-stretch gap-5">
             <SpentCard
@@ -260,19 +274,29 @@ export default async function DashboardPage({
               className="col-span-12 min-[1000px]:col-span-3"
             />
 
-            <RecentExpensesCard
-              expenses={recentExpenses}
-              accounts={editAccounts}
-              categories={editCategories}
-              dayTotals={dayTotals}
-              className="col-span-12 min-[1000px]:col-span-7"
-            />
+            {/* La altura la marca Cuentas; Recientes llena la celda y scrollea adentro */}
+            <div className="relative col-span-12 min-[1000px]:col-span-7 min-[1000px]:min-h-[360px]">
+              <RecentExpensesCard
+                expenses={recentPage.expenses}
+                hasMore={recentPage.hasMore}
+                monthKey={monthKey}
+                accounts={editAccounts}
+                categories={editCategories}
+                dayTotals={dayTotals}
+                className="min-[1000px]:absolute min-[1000px]:inset-0"
+              />
+            </div>
             <AccountsOverviewCard
               balanceItems={allAccountBalances}
               spendItems={spendItems}
               monthLabel={month}
               creditCount={countCreditAccounts(accounts)}
               className="col-span-12 min-[1000px]:col-span-5"
+            />
+            <SubscriptionsCard
+              summary={subscriptions}
+              monthLabel={month.toLocaleLowerCase("es-MX")}
+              className="col-span-12"
             />
           </div>
         </div>

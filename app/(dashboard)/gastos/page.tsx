@@ -6,6 +6,7 @@ import { getMonthlyBudget } from "@/lib/services/monthly-budgets";
 import { getExpensesWithDetails } from "@/lib/services/expenses";
 import { todayDateString } from "@/lib/utils/dates";
 import { ExpensesView } from "@/components/expenses/expenses-view";
+import { getSubscriptionsSummary } from "@/lib/services/merchants";
 
 export const dynamic = "force-dynamic";
 
@@ -26,11 +27,12 @@ export default async function GastosPage({
   const monthKey =
     params.month && /^\d{4}-\d{2}$/.test(params.month) ? params.month : today.slice(0, 7);
 
-  const [accounts, categories, budget, expenses] = await Promise.all([
+  const [accounts, categories, budget, expenses, subscriptions] = await Promise.all([
     getAccounts(userId, { includeArchived: true }),
     getCategories(userId),
     getMonthlyBudget(userId, monthKey),
     getExpensesWithDetails(userId, MONTH_LIMIT, monthKey),
+    getSubscriptionsSummary(userId, monthKey),
   ]);
 
   return (
@@ -40,6 +42,7 @@ export default async function GastosPage({
       accounts={accounts}
       categories={categories}
       budget={budget}
+      subscriptions={subscriptions}
       initialAccountId={
         params.method && /^\d+$/.test(params.method) ? params.method : undefined
       }

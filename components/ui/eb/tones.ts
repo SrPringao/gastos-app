@@ -1,3 +1,5 @@
+import { accountTone } from "@/lib/account-colors";
+
 /** Tonos de segmentos de barra y puntos de leyenda (seccion 3.3) */
 export type SegmentTone = "accent" | "green" | "purple" | "gray" | "positive" | "negative";
 
@@ -27,3 +29,17 @@ export const SEGMENT_DOT_COLORS: Record<SegmentTone, string> = {
   negative: "#FF6961",
 };
 
+
+/**
+ * Un segmento que representa una cuenta usa el color guardado en ella; sin
+ * color (o "Otras") cae al tono por posicion.
+ */
+export function segmentStyle(tone: SegmentTone, color?: string | null): { background: string; glow?: string } {
+  if (!color) return SEGMENT_STYLES[tone];
+  const { bright, light } = accountTone(color);
+  return { background: `linear-gradient(180deg, ${bright}, ${light})` };
+}
+
+export function segmentDotColor(tone: SegmentTone, color?: string | null): string {
+  return color ? accountTone(color).light : SEGMENT_DOT_COLORS[tone];
+}

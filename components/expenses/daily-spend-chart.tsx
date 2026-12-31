@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { EbCard } from "@/components/ui/eb/card";
-import { SEGMENT_DOT_COLORS, SEGMENT_STYLES } from "@/components/ui/eb/tones";
+import { segmentDotColor, segmentStyle } from "@/components/ui/eb/tones";
 import { shortAccountName, type DailySeries, type DayPoint } from "@/lib/expenses-metrics";
 import { formatMoney } from "@/lib/utils/money";
 import { formatDayMonth } from "@/lib/utils/dates";
@@ -185,7 +185,7 @@ export function DailySpendCard({
                 ) : (
                   // Los segmentos vienen de abajo hacia arriba; en el DOM van de arriba hacia abajo
                   [...point.segments].reverse().map((segment, i) => {
-                    const style = SEGMENT_STYLES[segment.tone];
+                    const style = segmentStyle(segment.tone, segment.color);
                     return (
                       <div
                         key={segment.key}
@@ -195,7 +195,10 @@ export function DailySpendCard({
                           minHeight: 3,
                           borderRadius: i === 0 ? spec.topRadius : spec.radius,
                           background: style.background,
-                          boxShadow: isSelected && segment.tone === "accent" ? "0 0 14px var(--eb-accent-glow)" : undefined,
+                          boxShadow:
+                            isSelected && segment.tone === "accent" && !segment.color
+                              ? "0 0 14px var(--eb-accent-glow)"
+                              : undefined,
                         }}
                       />
                     );
@@ -226,7 +229,7 @@ export function DailySpendCard({
             </div>
             {hoveredPoint.byAccount.map((row) => (
               <div key={row.accountName} className="text-eb-text-secondary flex items-center gap-2 text-[12px]">
-                <span className="size-2 shrink-0 rounded-full" style={{ background: SEGMENT_DOT_COLORS[row.tone] }} />
+                <span className="size-2 shrink-0 rounded-full" style={{ background: segmentDotColor(row.tone, row.color) }} />
                 <span className="flex-1 truncate">{row.accountName}</span>
                 <span className="text-eb-text tabular-nums">{formatMoney(row.total)}</span>
               </div>
@@ -278,7 +281,7 @@ export function DailySpendCard({
         >
           {series.legend.map((item) => (
             <span key={item.key} className="flex items-center gap-1.5">
-              <span className="size-2 rounded-full" style={{ background: SEGMENT_DOT_COLORS[item.tone] }} />
+              <span className="size-2 rounded-full" style={{ background: segmentDotColor(item.tone, item.color) }} />
               {desktop ? item.label : shortAccountName(item.label)}
             </span>
           ))}

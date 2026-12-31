@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ArrowUpDownIcon, ChevronDownIcon, ReceiptIcon, SearchIcon, XIcon } from "lucide-react";
 import { EbCard } from "@/components/ui/eb/card";
 import { GroupedList } from "@/components/ui/eb/grouped-list";
-import { SEGMENT_DOT_COLORS } from "@/components/ui/eb/tones";
+import { segmentDotColor } from "@/components/ui/eb/tones";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { ExpenseRow, SwipeExpenseRow, type EditOptions } from "@/components/expenses/expense-row";
@@ -146,7 +146,7 @@ function SearchField({ filters, size }: { filters: ExpenseFilters; size: "deskto
 function accountsForFilter(
   accountTotals: AccountTotal[],
   accountFilter: string,
-  accounts: { id: number; name: string }[]
+  accounts: { id: number; name: string; color?: string | null }[]
 ): AccountTotal[] {
   if (accountFilter === "all" || accountTotals.some((a) => String(a.accountId) === accountFilter)) {
     return accountTotals;
@@ -155,7 +155,15 @@ function accountsForFilter(
   if (!account) return accountTotals;
   return [
     ...accountTotals,
-    { accountId: account.id, accountName: account.name, total: 0, count: 0, share: 0, tone: "gray" },
+    {
+      accountId: account.id,
+      accountName: account.name,
+      total: 0,
+      count: 0,
+      share: 0,
+      tone: "gray",
+      color: account.color ?? null,
+    },
   ];
 }
 
@@ -283,7 +291,7 @@ export function HistoryDesktop({
                 <span className="text-[17px] font-bold tabular-nums">{formatMoney(monthTotal)}</span>
                 <span className="flex h-1 w-full gap-0.5 overflow-hidden rounded-[2px]">
                   {accountTotals.map((a) => (
-                    <span key={a.accountId} style={{ flex: `${a.share} 1 0%`, background: SEGMENT_DOT_COLORS[a.tone] }} />
+                    <span key={a.accountId} style={{ flex: `${a.share} 1 0%`, background: segmentDotColor(a.tone, a.color) }} />
                   ))}
                 </span>
               </>
@@ -295,14 +303,14 @@ export function HistoryDesktop({
                 () => filters.setAccountFilter(String(a.accountId)),
                 <>
                   <span className="text-eb-text-secondary flex items-center gap-1.5 text-[13px]">
-                    <span className="size-2 rounded-full" style={{ background: SEGMENT_DOT_COLORS[a.tone] }} />
+                    <span className="size-2 rounded-full" style={{ background: segmentDotColor(a.tone, a.color) }} />
                     {a.accountName} · {a.count}
                   </span>
                   <span className="text-[17px] font-semibold tabular-nums">{formatMoney(a.total)}</span>
                   <span className="flex h-1 w-full rounded-[2px]" style={{ background: "var(--eb-chip-idle)" }}>
                     <span
                       className="rounded-[2px]"
-                      style={{ width: `${a.share}%`, minWidth: 3, background: SEGMENT_DOT_COLORS[a.tone] }}
+                      style={{ width: `${a.share}%`, minWidth: 3, background: segmentDotColor(a.tone, a.color) }}
                     />
                   </span>
                 </>
@@ -422,7 +430,7 @@ export function HistoryMobile({
               filters.accountFilter === String(a.accountId),
               () => filters.setAccountFilter(String(a.accountId)),
               <>
-                <span className="size-[7px] rounded-full" style={{ background: SEGMENT_DOT_COLORS[a.tone] }} />
+                <span className="size-[7px] rounded-full" style={{ background: segmentDotColor(a.tone, a.color) }} />
                 {shortAccountName(a.accountName)} · {formatMoney(a.total, { cents: false })}
               </>
             )
