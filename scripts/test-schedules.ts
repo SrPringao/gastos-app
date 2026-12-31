@@ -1,6 +1,7 @@
 // Ejecutar con npx tsx scripts/test-schedules.ts. No realiza consultas ni envía avisos.
 import assert from "node:assert/strict";
 import { defaultNotifications, notificationSchema } from "../lib/notification-preferences";
+import { existsSync } from "node:fs";
 import config from "../vercel.json";
 
 async function main() {
@@ -20,10 +21,10 @@ async function main() {
   assert.equal(reviewDateFor(new Date("2026-01-01T06:12Z")), "2025-12-31");
   assert.equal(reviewDateFor(new Date("2026-01-01T16:00Z")), "2026-01-01");
   assert.equal(notificationSchema.safeParse({ ...defaultNotifications, today: "false" }).success, false);
-  assert.equal("crons" in config, false);
-  for (const job of Object.values(config.schedules)) {
-    assert.equal(job.timezone, "America/Mexico_City");
-    if ("path" in job) assert.equal(job.requestMethod, "GET");
+  // Las tareas las dispara Coolify (PUSH.md): Vercel no debe programar ninguna
+  assert.equal("crons" in config || "schedules" in config, false);
+  for (const route of ["bank-review", "bank-review-day", "card-payments", "daily-summary", "review-reminder/[moment]"]) {
+    assert.ok(existsSync(`app/api/cron/${route}/route.ts`), route);
   }
   console.log("Pruebas de horarios y avisos correctas.");
 }

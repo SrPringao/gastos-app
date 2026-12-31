@@ -206,7 +206,7 @@ Para probar el canal sin evento de negocio: Config → **Enviar prueba**.
 
 ## Resumen diario automatico
 
-Cada noche (10:00 pm hora Mexico, `0 22 * * *` en `America/Mexico_City`) Vercel llama `GET /api/cron/daily-summary`.
+Cada noche (10:00 pm hora Mexico, `0 22 * * *` en `America/Mexico_City`) una tarea programada de Coolify llama `GET /api/cron/daily-summary`.
 
 Para cada usuario con al menos un dispositivo suscrito:
 
@@ -214,7 +214,7 @@ Para cada usuario con al menos un dispositivo suscrito:
 - Si no registro ninguno, **no manda** aviso.
 - Si si: `title` tipo `3 gastos hoy`, `body` tipo `Registraste $1,240.00`, `tag` `daily-summary-YYYY-MM-DD`.
 
-Protegido con `CRON_SECRET` (header `Authorization: Bearer ...`). En Vercel, pon la misma variable. Vercel Schedules manda ese Bearer solo.
+Protegido con `CRON_SECRET` (header `Authorization: Bearer ...`). La variable debe ser la misma en Vercel y en el contenedor `cron-runner` de Coolify.
 
 No lo pruebes a mano sin el secret. Un ejemplo:
 
@@ -222,13 +222,30 @@ No lo pruebes a mano sin el secret. Un ejemplo:
 curl -H "Authorization: Bearer TU_CRON_SECRET" https://tu-dominio/api/cron/daily-summary
 ```
 
-## Despliegue de Vercel Schedules
+## Tareas programadas (Coolify)
 
 Antes del primer despliegue, verifica la base de destino y ejecuta `node scripts/migrate-scheduled-push.mjs`. Usa DATABASE_URL del entorno o de .env.local. La migración agrega la columna JSON de preferencias y la tabla de control de envíos en una transacción. Se puede repetir.
 
-En Vercel, conserva CRON_SECRET para las cuatro rutas GET. Las funciones privadas bank-review-day y card-payments usan el disparador schedule/v1beta. Verifica las seis tareas en Schedules después del despliegue. No dupliques las entradas en Cron Jobs.
+La app sigue en Vercel, pero ya no usa Vercel Schedules (en Hobby arrancaban hasta 15 minutos tarde). Un contenedor `cron-runner` en Coolify (imagen `curlimages/curl`) llama las seis rutas `GET /api/cron/*` con `Authorization: Bearer $CRON_SECRET` al minuto exacto. Coolify guarda el estado y la salida de cada ejecución y avisa cuando una falla. La zona horaria la toma del servidor en Coolify: debe ser `America/Mexico_City`.
 
-Los horarios siguen America/Mexico_City. En Hobby la ventana de inicio es de 15 minutos. La revisión diurna corre cada dos horas de 10 a 22 h y es silenciosa por defecto. El cierre de las 23:59 considera las propuestas de esa fecha que siguen pendientes. Los recordatorios de las 9 y las 19 h incluyen pendientes anteriores.
+| Tarea | Frecuencia | Ruta |
+|---|---|---|
+| card-payments | `0 8 * * *` | `/api/cron/card-payments` |
+| review-reminder-morning | `0 9 * * *` | `/api/cron/review-reminder/morning` |
+| bank-review-day | `0 10-22/2 * * *` | `/api/cron/bank-review-day` |
+| review-reminder-evening | `0 19 * * *` | `/api/cron/review-reminder/evening` |
+| daily-summary | `0 22 * * *` | `/api/cron/daily-summary` |
+| bank-review | `59 23 * * *` | `/api/cron/bank-review` |
+
+Comando de cada tarea (cambia solo la ruta):
+
+```sh
+curl -sS --fail-with-body -m 330 -H "Authorization: Bearer $CRON_SECRET" "$APP_URL/api/cron/daily-summary"
+```
+
+Cada aviso se reserva una vez por usuario y día: ejecutar a mano daily-summary, card-payments o un recordatorio gasta el envío de ese día.
+
+Los horarios siguen America/Mexico_City. La revisión diurna corre cada dos horas de 10 a 22 h y es silenciosa por defecto. El cierre de las 23:59 considera las propuestas de esa fecha que siguen pendientes. Los recordatorios de las 9 y las 19 h incluyen pendientes anteriores.
 
 A las 8 h, card-payments agrupa las fechas de pago de tarjetas de crédito activas por usuario. Omite fechas marcadas como pagadas y usa el día configurado, sin consultar saldos bancarios. Configuración → Preferencias permite ajustar los avisos de hoy, mañana y dentro de tres días. Se necesita una suscripción push activa.
 

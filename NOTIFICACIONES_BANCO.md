@@ -45,7 +45,7 @@ Solo mira las últimas 48 horas y agrega lo que falte, así que se puede mandar 
 ## Puesta en marcha
 
 1. Crear columnas y tablas en la base **antes** de desplegar: `npx tsx scripts/add-bank-notifications.ts` (usa `DATABASE_URL` de `.env.local`).
-2. Variables en Vercel: `ANTHROPIC_API_KEY` y `CRON_SECRET`.
+2. Variables en Vercel: `ANTHROPIC_API_KEY` y `CRON_SECRET`. Las tareas programadas viven en Coolify (ver `PUSH.md`).
 3. En Cuentas, llenar banco y últimos 4 dígitos de cada tarjeta.
 
 Para probar sin esperar a la noche:
